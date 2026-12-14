@@ -1,0 +1,21 @@
+seed: 42
+data:
+  corpus_size: 100000
+  split_seed: 42
+  artifacts_root: artifacts
+encoder:
+  type: lstm
+  output_dim: 256
+  pooling: mean
+search:
+  index: hnsw       # flat | lsh | ivf | hnsw
+  metric: cosine    # cosine | dot | euclidean
+  normalize: true
+  top_k: 10
+  lsh: { n_bits: 12, n_tables: 16, fallback: none }
+  ivf: { nlist: 512, nprobe: 16 }
+  hnsw: { M: 32, ef_construction: 200, ef_search: 64 }
+evaluation:
+  batch_size: 1
+  warmup_queries: 100
+  repetitions: 3
