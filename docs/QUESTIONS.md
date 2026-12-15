@@ -206,44 +206,46 @@ Plot: `results/member1/e4_pooling/e4_pooling.png`.
 ## Q5. Grow the corpus from 10k to 500k. What does each 10× more data cost brute force and HNSW? {#q5}
 
 **Method** (`experiments/search_questions.py q5`).
-- Uses LSTM seed 42 (the best encoder) and the nested corpora 10k → 100k → 500k. Each larger corpus contains the smaller ones.
+- Uses the LSTM (the best encoder), **seeds 42, 43 and 44**, and the nested corpora 10k → 100k → 500k. Each larger corpus contains the smaller ones.
 - Brute force is Member 2's exact `FlatIndex` (FAISS `IndexFlatIP` on unit vectors).
-- HNSW uses the default M = 32, efConstruction = 200, efSearch = 64.
+- HNSW uses the default M = 32, efConstruction = 200, efSearch = 64. Each seed's graph is built with that seed.
 - Latency is single-query (p50 / p95 over 200 test queries) with **one FAISS thread**. Build time uses all CPU threads.
-- Only one seed was run, because there was room on disk for only one 500k export (0.5 GB). This scaling
-  behaviour is a property of the index, not the training seed.
+- Values are mean ± std over the 3 seeds (ddof = 1).
+- p50 is stable across seeds. p95 at 500k depends on background load on the machine, so read it as indicative only.
 
 | Corpus | Index | Build | Index memory | Search p50 | Search p95 | ANN Recall@10 vs exact | Semantic Recall@10 |
 |---:|---|---:|---:|---:|---:|---:|---:|
-| 10k | Flat | 0.06 s | 9.8 MB | 0.40 ms | 0.72 ms | 1.000 | 0.885 |
-| 10k | HNSW | 0.27 s | 12.4 MB | 0.13 ms | 0.18 ms | 0.997 | 0.876 |
-| 100k | Flat | 0.44 s | 98 MB | 6.15 ms | 8.22 ms | 1.000 | 0.802 |
-| 100k | HNSW | 20.4 s | 124 MB | 0.33 ms | 1.16 ms | 0.989 | 0.788 |
-| 500k | Flat | 2.6 s | 492 MB | **31.5 ms** | **43.5 ms** | 1.000 | 0.730 |
-| 500k | HNSW | 157 s | 622 MB | **0.32 ms** | **1.03 ms** | 0.981 | 0.703 |
+| 10k | Flat | 0.09 ± 0.03 s | 9.8 MB | 0.67 ± 0.08 ms | 1.16 ± 0.31 ms | 1.000 | 0.886 ± 0.005 |
+| 10k | HNSW | 0.42 ± 0.05 s | 12.4 MB | 0.19 ± 0.04 ms | 0.28 ± 0.06 ms | 0.997 | 0.880 ± 0.008 |
+| 100k | Flat | 0.41 ± 0.01 s | 98 MB | 7.0 ± 1.3 ms | 9.6 ± 1.6 ms | 1.000 | 0.801 ± 0.010 |
+| 100k | HNSW | 21.9 ± 3.3 s | 124 MB | 0.52 ± 0.20 ms | 1.06 ± 0.48 ms | 0.991 ± 0.002 | 0.788 ± 0.009 |
+| 500k | Flat | 3.0 ± 1.6 s | 492 MB | **31.7 ± 2.5 ms** | 60 ± 24 ms | 1.000 | 0.717 ± 0.015 |
+| 500k | HNSW | 163 ± 16 s | 622 MB | **0.46 ± 0.10 ms** | 1.08 ± 0.20 ms | 0.982 ± 0.002 | 0.696 ± 0.016 |
 
-**Cost of each 10× more data.** The factor is fitted on a log–log scale across 10k / 100k / 500k. The
-measured 10k → 100k step, which is exactly 10×, is shown in brackets.
+**Cost of each 10× more data.** The factor is fitted per seed on a log–log scale across 10k / 100k / 500k
+and averaged over the seeds. The measured 10k → 100k step, which is exactly 10×, is shown in brackets.
 
 | | Brute force (Flat) | HNSW |
 |---|---|---|
-| Search latency, p50 | **× 13** (× 15.4), linear: every query scans every vector | **× 1.7** (× 2.5), close to logarithmic; flat from 100k to 500k |
-| Search latency, p95 | × 11 | × 3 |
-| Build time | × 9 (just copying vectors) | **× 44** (× 76); graph construction is super-linear |
+| Search latency, p50 | **× 9.8 ± 1.2** (× 10.6), linear: every query scans every vector | **× 1.7 ± 0.4** (× 2.7), close to logarithmic |
+| Build time | × 8 (just copying vectors) | **× 35 ± 5** (× 53); graph construction is super-linear |
 | Memory | × 10, at 1,032 bytes per vector (256 × 4 B) | × 10, at 1,304 bytes per vector (+272 B of graph links) |
-| Accuracy vs exact | none lost (always exact) | ANN recall 0.997 → 0.989 → 0.981 (−0.8 points per step) |
+| Accuracy vs exact | none lost (always exact) | ANN recall 0.997 → 0.991 → 0.982 (about −0.7 points per step) |
 
 **Answer.**
 - **Brute force pays at query time.**
-  - Latency grows linearly with the data: about 13× per 10× corpus, from 0.4 ms at 10k to 31.5 ms (p95 43.5 ms) at 500k.
-  - At 500k, brute force sits near the edge of the 50 ms target on one core. Measured end to end, including LSTM encoding on CPU (report §10.2b), it takes 38.0 ms p50 and 44.7 ms p95. HNSW takes 1.85 / 2.73 ms. Brute force would miss the target at around 600k+.
+  - Latency grows linearly with the data: about 10× per 10× corpus, from 0.7 ms at 10k to 32 ms p50 at 500k.
+  - At 500k, brute force sits near the edge of the 50 ms target on one core.
+    - Measured end to end with LSTM encoding on CPU (report §10.2b), it takes 38.0 ms p50 and 44.7 ms p95. HNSW takes 1.85 / 2.73 ms.
+    - The tail is already unreliable: search p95 reached 36–83 ms across the three runs.
+    - Brute force would miss the target at around 600k+.
   - Its build cost is trivial.
 - **HNSW pays at build time and in memory instead.**
-  - Building is about 44× slower per 10× data: 157 s at 500k versus 2.6 s for Flat.
+  - Building is about 35× slower per 10× data: 163 s at 500k versus 3 s for Flat.
   - It uses about 26 % more memory than the raw vectors.
-  - Query latency barely moves: about 0.3 ms p50 and 1 ms p95 at both 100k and 500k. That is **about 100× faster than brute force at 500k**.
-  - It loses a little accuracy as the graph grows: it misses 2 % of the exact top-10 at 500k. In semantic Recall@10 this costs 0.9 points at 10k, 1.4 at 100k and 2.7 at 500k. Raising `efSearch` buys this back (see Q7).
-- **Both indexes lose semantic recall as the corpus grows** (0.885 → 0.802 → 0.730 even for exact search).
+  - Query latency barely moves: about 0.5 ms p50 and 1 ms p95 at both 100k and 500k. That is **about 70× faster than brute force at 500k**.
+  - It loses a little accuracy as the graph grows: it misses about 2 % of the exact top-10 at 500k. In semantic Recall@10 the gap to exact search is 0.7 ± 0.3 points at 10k, 1.3 ± 0.2 at 100k and 2.1 ± 0.6 at 500k. Raising `efSearch` buys this back (see Q7).
+- **Both indexes lose semantic recall as the corpus grows** (0.886 → 0.801 → 0.717 even for exact search).
   - This is not an index effect. Every query's true duplicates are present in all three corpora (they come first in the nested order).
   - The larger corpus adds 490k plausible distractors that compete for the 10 slots.
   - So the drop is a property of the *encoder's* discrimination, and is what a real deployment would see.

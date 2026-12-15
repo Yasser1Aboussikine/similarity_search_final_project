@@ -105,7 +105,7 @@ Done:
 - E1, E3 and E4 on the test split.
 
 Not done yet:
-- **500k exports.** They exist only for LSTM seed 42, which is used for the Q5 scaling measurement. The rest need about 6.5 GB more disk. The command is `export --corpus-size 500000`.
+- **500k exports.** They exist for LSTM seeds 42, 43 and 44 (Q5 scaling and end-to-end latency). The other variants would need about 4.5 GB more disk. The command is `export --corpus-size 500000`.
 - Full write-up: `docs/PROJECT_REPORT.md`. Measured answers to the project questions: `docs/QUESTIONS.md`.
 - Instructor confirmation of the budget interpretation and of the ID-reuse policy.
 

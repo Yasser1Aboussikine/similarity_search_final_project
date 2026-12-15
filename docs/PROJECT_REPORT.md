@@ -325,7 +325,7 @@ BoW seeds 43 and 44 are hardlinks of seed 42's arrays, because BoW is determinis
 - that there are no near-zero vectors;
 - that the IDs match the subset and query files.
 
-All 18 exports (6 variants × 3 seeds, 100k) pass. A 500k export exists for LSTM seed 42, used for question 5.
+All 18 exports (6 variants × 3 seeds, 100k) pass. 500k exports exist for LSTM seeds 42, 43 and 44, used for question 5 and the end-to-end latency.
 
 **Integration gate.** Member 2's `load_artifacts` + `FlatIndex` on the real LSTM seed-42
 export gives test Recall@10 = **0.8019**, identical to Member 1's own evaluator.
@@ -435,7 +435,7 @@ The full answers, with method, tables and interpretation, are in [`QUESTIONS.md`
 | Q2 Metrics | On unit vectors cosine, dot and Euclidean give the same top-10 lists. On raw vectors only cosine is unchanged; dot and Euclidean diverge depending on norm spread. |
 | Q3 Length | The Transformer is separated at every length. The recurrent models separate only past 16 tokens, where GRU leads. |
 | Q4 Pooling | Mean pooling beats last state everywhere; the gap grows from 15 pp (short) to 33 pp (17+ tokens). |
-| Q5 Scaling | Per 10× data, Flat search costs about 13× more latency (31.5 ms p50 at 500k). HNSW search costs about 1.7× (0.32 ms at 500k), but about 44× more build time (157 s) and 26 % more memory. |
+| Q5 Scaling | Over 3 seeds, per 10× data: Flat search latency grows about 10× (31.7 ± 2.5 ms p50 at 500k). HNSW search latency grows about 1.7× (0.46 ms at 500k), but its build time grows about 35× (163 s) and it uses 26 % more memory. |
 | Q6 Incompatible spaces | GRU queries on a Transformer index give Recall@10 = 0.000. Same dimension, no error, meaningless results. |
 | Q7 Approximate index | Yes. LSTM wins under HNSW at every efSearch, and its lead grows to 11 pp at efSearch 8. Under IVF it ties with GRU. LSH flips the ranking only because it degenerates into brute force on clustered encoders (up to 99,998 of 100,000 candidates). |
 
@@ -515,10 +515,9 @@ $py = ".venv\Scripts\python.exe"
    - The contrastive loss on raw Euclidean distance does not match cosine retrieval.
    - A cosine-based loss or in-batch negatives would probably help, especially the Transformer.
    - The hyperparameters were frozen by the spec, so any such change must be a separate, labelled variant.
-5. **Disk space.** C: had about 2 GB free, so 500k exports exist only for LSTM seed 42. Question 5 is therefore measured on one seed.
+5. **500k exports cover the LSTM only** (3 seeds). The other variants were not exported at 500k, because Q5 concerns index scaling, not encoders.
 6. **Member 2 review findings: resolved.**
    - All items are fixed and covered by `search/tests/test_fixes.py`; see `search/README.md`.
-   - Only one 500k export exists (LSTM seed 42), so E5 still uses one seed.
 7. **The 33+ token bucket is empty** in the test queries (longest is 31 tokens), so long-question claims rest on 103 queries of 17–31 tokens.
 
 ## 14. File map
