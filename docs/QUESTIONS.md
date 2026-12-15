@@ -236,7 +236,7 @@ measured 10k → 100k step, which is exactly 10×, is shown in brackets.
 **Answer.**
 - **Brute force pays at query time.**
   - Latency grows linearly with the data: about 13× per 10× corpus, from 0.4 ms at 10k to 31.5 ms (p95 43.5 ms) at 500k.
-  - At 500k, brute force plus about 2 ms of encoding (§10.2 of the report) sits right at the edge of the 50 ms target on one core. At 1M+ it would not meet it.
+  - At 500k, brute force sits near the edge of the 50 ms target on one core. Measured end to end, including LSTM encoding on CPU (report §10.2b), it takes 38.0 ms p50 and 44.7 ms p95. HNSW takes 1.85 / 2.73 ms. Brute force would miss the target at around 600k+.
   - Its build cost is trivial.
 - **HNSW pays at build time and in memory instead.**
   - Building is about 44× slower per 10× data: 157 s at 500k versus 2.6 s for Flat.

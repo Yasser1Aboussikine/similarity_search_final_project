@@ -194,7 +194,8 @@ def summarize_seed_values(values: Sequence[float]) -> dict[str, float]:
     if n == 0:
         return {"mean": float("nan"), "std": float("nan"), "n": 0.0}
     mean_val = float(np.mean(finite))
-    std_val = float(np.std(finite, ddof=1)) if n >= 2 else 0.0
+    # A single seed carries no information about spread: report NaN, never a fake 0.
+    std_val = float(np.std(finite, ddof=1)) if n >= 2 else float("nan")
     return {"mean": mean_val, "std": std_val, "n": float(n)}
 
 
@@ -203,6 +204,8 @@ def format_mean_std(values: Sequence[float], precision: int = 4) -> str:
     stats = summarize_seed_values(values)
     if stats["n"] == 0 or np.isnan(stats["mean"]):
         return "nan"
+    if stats["n"] < 2:
+        return f"{stats['mean']:.{precision}f} (n=1, std undefined)"
     return f"{stats['mean']:.{precision}f} ± {stats['std']:.{precision}f}"
 
 

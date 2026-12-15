@@ -172,12 +172,20 @@ def exact_score_matrix(
 
     num_q = q_proc.shape[0]
     num_c = c_proc.shape[0]
+    dim = q_proc.shape[1]
     out = np.empty((num_q, num_c), dtype=np.float32)
-    for start in range(0, num_q, chunk_size):
-        end = min(start + chunk_size, num_q)
-        # Direct coordinate-wise difference squared avoids negative rounding noise.
-        diff = q_proc[start:end, np.newaxis, :] - c_proc[np.newaxis, :, :]
-        out[start:end] = np.sum(diff * diff, axis=2, dtype=np.float32)
+    # Direct coordinate-wise differences (no ||q||^2+||c||^2-2qc cancellation), tiled
+    # over queries AND corpus so the (q_block, c_block, d) temporary stays bounded
+    # (~32 MB) instead of chunk_size * N * d floats (13 GB at N=100k).
+    max_elems = 8_000_000
+    q_block = max(1, min(chunk_size, num_q))
+    c_block = max(1, min(num_c, max_elems // max(1, q_block * dim)))
+    for qs in range(0, num_q, q_block):
+        qe = min(qs + q_block, num_q)
+        for cs in range(0, num_c, c_block):
+            ce = min(cs + c_block, num_c)
+            diff = q_proc[qs:qe, np.newaxis, :] - c_proc[np.newaxis, cs:ce, :]
+            out[qs:qe, cs:ce] = np.sum(diff * diff, axis=2, dtype=np.float32)
     return out
 
 

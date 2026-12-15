@@ -16,6 +16,8 @@ search:
   ivf: { nlist: 512, nprobe: 16 }
   hnsw: { M: 32, ef_construction: 200, ef_search: 64 }
 evaluation:
+  split: test       # test | validation | all  (reported numbers use test)
+  cpu_threads: 1    # FAISS threads while timing single queries
   batch_size: 1
   warmup_queries: 100
   repetitions: 3

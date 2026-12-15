@@ -57,6 +57,7 @@ search:
   ivf: { nlist: 512, nprobe: 16 }
   hnsw: { M: 32, ef_construction: 200, ef_search: 64 }
 evaluation:
+  split: test                    # query split for search benchmarks: test | validation | all
   batch_size: 1
   warmup_queries: 100
   repetitions: 3

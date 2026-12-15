@@ -46,6 +46,10 @@ $py = ".venv\Scripts\python.exe"
 & $py -m src.cli experiment --name length-buckets     --seeds 42 43 44 --device cuda
 & $py -m src.cli experiment --name pooling-comparison --seeds 42 43 44 --device cuda
 & $py -m src.cli info --config configs/transformer.yaml   # parameter counts
+
+# End-to-end search with Member 2's index (typed text, or N timed test queries)
+& $py -m src.cli query --config configs/lstm.yaml --seed 42 --text "How do I learn Python?"
+& $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000
 ```
 
 `run-all` checks the data, GPU and disk first. It keeps finished checkpoints (use `--replace`
@@ -89,7 +93,7 @@ vecs = enc.encode(["How do I learn Python?"])   # (1, 256) raw float32, unnormal
 6. **Budget.** 40 minutes of wall-clock per seed per variant, counting training, validation and checkpointing. Exports are timed separately.
 7. **Member 2 integration notes.**
    - `queries.csv` uses the split values `validation` and `test`.
-   - Member 2's loader resolves directories from `encoder.type`, so `lstm_last` exports need `encoder.type=lstm_last` on their side.
+   - Member 2's loader now resolves directories from `encoder.type` + `encoder.pooling` (`lstm_last`), and accepts these variant configs directly (`inherit:` support).
 
 ## Status (measured 2026-12-15, `run-all`, GTX 1660 Ti)
 
@@ -144,7 +148,11 @@ Observations:
 | CUDA | 2.02 / 3.62 ms | 6.00 / 8.66 ms | 8.26 / 11.57 ms |
 | CPU | 1.35 / 2.11 ms | 6.60 / 9.18 ms | 7.99 / 11.06 ms |
 
-Full-system latency at 500k with ANN indexes is Member 2's measurement.
+Full system at 500k, measured with `python -m src.cli query --benchmark 1000`:
+- LSTM on CPU + HNSW: **1.85 / 2.73 ms** p50/p95, Recall@10 0.702;
+- LSTM on CPU + exact Flat: 38.0 / 44.7 ms, Recall@10 0.730.
+
+See report §10.2b.
 
 ### E1: word-order sensitivity (test, paired over seeds)
 

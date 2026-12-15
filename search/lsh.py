@@ -170,11 +170,16 @@ class LSHIndex:
             keys = self.compute_signatures(batch)
 
             if isinstance(keys, np.ndarray):
+                # Vectorised grouping: sort rows by bucket key once per table and
+                # split into runs (no per-row Python loop; matters at N=500k).
+                rows = np.arange(start, end, dtype=np.int64)
                 for t in range(self.n_tables):
                     table_dict = temp_tables[t]
-                    t_keys = keys[t].tolist()
-                    for offset, key_int in enumerate(t_keys):
-                        table_dict[int(key_int)].append(start + offset)
+                    order = np.argsort(keys[t], kind="stable")
+                    sorted_keys = keys[t][order]
+                    uniq, first = np.unique(sorted_keys, return_index=True)
+                    for key_int, group in zip(uniq.tolist(), np.split(rows[order], first[1:])):
+                        table_dict[int(key_int)].extend(group.tolist())
             else:
                 for t in range(self.n_tables):
                     table_dict = temp_tables[t]

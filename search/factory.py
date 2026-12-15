@@ -74,19 +74,101 @@ def apply_config_overrides(
     return updated
 
 
-def load_config(
-    config_path: str | Path,
-    overrides: list[str] | dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Load a YAML configuration file and apply optional dotted overrides."""
-    path = Path(config_path)
+def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge `over` into a copy of `base` (mappings merge, scalars replace)."""
+    merged = copy.deepcopy(base)
+    for key, val in over.items():
+        if isinstance(val, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], val)
+        else:
+            merged[key] = copy.deepcopy(val)
+    return merged
+
+
+def _load_yaml_with_inherit(path: Path, chain: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """Load a YAML mapping, resolving an optional `inherit: <file>` parent (relative path)."""
+    resolved = path.resolve()
+    if resolved in chain:
+        raise ValueError(f"Circular config inheritance: {' -> '.join(map(str, chain + (resolved,)))}")
     if not path.exists():
         raise FileNotFoundError(f"Configuration file not found: {path}")
     with path.open("r", encoding="utf-8") as fh:
         loaded = yaml.safe_load(fh)
     if not isinstance(loaded, dict):
         raise ValueError(f"YAML configuration at {path} must define a mapping.")
+    parent = loaded.pop("inherit", None)
+    if parent is None:
+        return loaded
+    parent_cfg = _load_yaml_with_inherit(path.parent / str(parent), chain + (resolved,))
+    return _deep_merge(parent_cfg, loaded)
+
+
+def load_config(
+    config_path: str | Path,
+    overrides: list[str] | dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load a YAML configuration file and apply optional dotted overrides.
+
+    Supports the shared `inherit: base.yaml` convention used by the variant configs
+    (`configs/lstm.yaml`, `configs/gru.yaml`, ...), so every search CLI accepts the
+    same config files as Member 1's training CLI. Precedence: parent < file < overrides.
+    """
+    loaded = _load_yaml_with_inherit(Path(config_path))
     return apply_config_overrides(loaded, overrides=overrides)
+
+
+VALID_SPLITS: tuple[str, ...] = ("validation", "test", "all")
+_SPLIT_ALIASES: dict[str, str] = {"val": "validation", "valid": "validation", "dev": "validation"}
+
+
+def canonical_split(split: str | None) -> str | None:
+    """Map a split name to `validation` / `test`, or `None` for all queries."""
+    if split is None:
+        return None
+    name = str(split).strip().lower()
+    name = _SPLIT_ALIASES.get(name, name)
+    if name not in VALID_SPLITS:
+        raise ValueError(f"Unsupported query split {split!r}. Expected one of {VALID_SPLITS} (or 'val').")
+    return None if name == "all" else name
+
+
+def resolve_split(config: dict[str, Any], override: str | None = None) -> str | None:
+    """Query split to evaluate: CLI override > `evaluation.split` > `test`.
+
+    Reported results must use the held-out test queries; validation is for tuning.
+    `all` evaluates validation and test together (diagnostics only).
+    """
+    raw = override if override is not None else config.get("evaluation", {}).get("split", "test")
+    return canonical_split(raw)
+
+
+def variant_name(config: dict[str, Any]) -> str:
+    """Artifact directory name for the configured encoder (`<type>` or `<type>_<pooling>`).
+
+    Mirrors Member 1's export naming: mean pooling uses the bare family name, any other
+    pooling appends it (`encoder: {type: lstm, pooling: last}` -> `lstm_last`).
+    """
+    enc_cfg = config.get("encoder", {}) or {}
+    enc_type = str(enc_cfg.get("type", "lstm")).strip().lower()
+    pooling = enc_cfg.get("pooling")
+    if pooling is None:
+        return enc_type
+    pooling = str(pooling).strip().lower()
+    if pooling == "mean" or enc_type.endswith(f"_{pooling}"):
+        return enc_type
+    return f"{enc_type}_{pooling}"
+
+
+def config_for_seed(config: dict[str, Any], seed: int | None) -> dict[str, Any]:
+    """Copy of `config` whose top-level `seed` matches the embedding run being searched.
+
+    LSH hyperplanes and IVF k-means initialisation are drawn from `seed`, so the
+    index randomness varies across seeds 42/43/44 together with the embeddings.
+    An explicit `search.lsh.seed` / `search.ivf.seed` still takes precedence.
+    """
+    if seed is None:
+        return config
+    return apply_config_overrides(config, {"seed": int(seed)})
 
 
 def build_index_from_config(

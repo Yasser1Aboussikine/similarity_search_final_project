@@ -11,7 +11,7 @@ Companion documents:
 | [`QUESTIONS.md`](QUESTIONS.md) | Measured answers to the seven project questions |
 | [`member1.md`](member1.md) | Member 1 command reference |
 | `../README.md` | Member 1 specification |
-| `../search/` | Member 2 code and its README |
+| [`../search/README.md`](../search/README.md) | Member 2 code, commands, and the post-review fixes |
 
 ---
 
@@ -65,7 +65,7 @@ query by nearest-neighbour search over that index.
 | GloVe-average baseline | 0.759 |
 | Transformer | 0.633 |
 | LSTM last-state pooling | 0.604 |
-| Latency | About 8 ms per query end to end (encode + exact search, 100k). LSTM + HNSW (efSearch 64) searches in about 0.3 ms with Recall@10 0.788 at 100k, and 0.32 ms at 500k. |
+| Latency | **1.85 ms p50 / 2.73 ms p95 end to end at 500k** (typed text → LSTM on CPU → HNSW), Recall@10 0.702. Exact brute force at 500k: 38 / 45 ms. The target is under 50 ms. |
 
 ## 2. Team split and the file contract
 
@@ -328,11 +328,9 @@ BoW seeds 43 and 44 are hardlinks of seed 42's arrays, because BoW is determinis
 All 18 exports (6 variants × 3 seeds, 100k) pass. A 500k export exists for LSTM seed 42, used for question 5.
 
 **Integration gate.** Member 2's `load_artifacts` + `FlatIndex` on the real LSTM seed-42
-export gives test Recall@10 = **0.8019**, identical to Member 1's own evaluator. Their
-`benchmark` command over all 2,000 queries also runs on the real exports:
-- Flat: Recall 0.796;
-- HNSW: ANN recall 0.989;
-- IVF: ANN recall 0.939.
+export gives test Recall@10 = **0.8019**, identical to Member 1's own evaluator.
+Member 2's `benchmark` command reproduces the same 0.8019 on the test split. Before the split fix it
+mixed both splits and reported 0.796. It runs every index on the real exports.
 
 ## 9. Search layer (Member 2)
 
@@ -349,9 +347,24 @@ and return real question IDs through FAISS `IndexIDMap2`.
 **Metrics:** cosine, dot or Euclidean, each optionally on unit-normalized vectors, all selected
 from YAML or `--override` without code changes (`live-swap`).
 
-**Note on query splits.** Member 2's runners score validation and test queries together. For this
-report, the search questions (2, 5, 6, 7) were re-measured on the **test split only** with
-`experiments/search_questions.py`, using Member 2's index classes unchanged.
+**Query splits.** Every search runner takes `--split` and defaults to the **test** split. The
+search questions (2, 5, 6, 7) were measured on the test split with `experiments/search_questions.py`,
+using Member 2's index classes; the post-review fixes do not change those index algorithms.
+
+**Post-review fixes.** These were applied after the review:
+- split selection;
+- realistic mock geometry;
+- excluded-query reporting;
+- per-run peak RSS;
+- pinned FAISS threads;
+- E6 on Flat as well as HNSW;
+- strict subset manifests and metadata checks;
+- per-seed index randomness;
+- `encoder.pooling` resolution;
+- `inherit:` configs;
+- structural sweeps.
+
+The full list is in [`search/README.md`](../search/README.md#changes-after-the-code-review).
 
 ## 10. Results
 
@@ -397,6 +410,21 @@ gap. A more likely cause is that a 2-layer Transformer trained from scratch on 8
 - For a single short question, the CPU encodes faster than the GPU, because GPU launch overhead dominates.
 - End to end is far below the 50 ms target. For scaling to 500k and HNSW see [`QUESTIONS.md` §5](QUESTIONS.md#q5).
 
+### 10.2b Official target: end-to-end latency at 500k (CPU, 1 FAISS thread, 1,000 test queries)
+
+Measured with `python -m src.cli query --benchmark 1000 --corpus-size 500000`. Each query is timed
+from raw text to top-10 IDs: encoding with the LSTM (seed 42) on CPU, then search with Member 2's index.
+
+| Index | Recall@10 | Encode p50 / p95 | Search p50 / p95 | **End-to-end p50 / p95** |
+|---|---:|---|---|---|
+| HNSW (M 32, efSearch 64) | 0.702 | 1.29 / 1.93 ms | 0.55 / 0.84 ms | **1.85 / 2.73 ms** |
+| Flat (exact) | 0.730 | 1.69 / 2.27 ms | 36.2 / 42.8 ms | **38.0 / 44.7 ms** |
+
+- Both meet the 50 ms goal at 500k.
+- Brute force has only about 5 ms of headroom at p95 on one core, and would miss the goal at around 600k+.
+- HNSW is about 20× faster for 2.8 points less recall.
+- Raw outputs: `results/member1/end_to_end/`.
+
 ### 10.3 Experiments
 
 The full answers, with method, tables and interpretation, are in [`QUESTIONS.md`](QUESTIONS.md). The short version:
@@ -417,7 +445,7 @@ Plots:
 
 ## 11. Testing and verification
 
-`pytest -q` runs **73 tests**: 44 for Member 1 and 29 for Member 2. All pass on CPU in about 25 s, using a
+`pytest -q` runs **90 tests**: 45 for Member 1 and 45 for Member 2 (including 16 regression tests for the post-review fixes). All pass on CPU in about 30 s, using a
 synthetic QQP fixture, so no real data is needed.
 
 **What the tests cover:**
@@ -442,6 +470,7 @@ synthetic QQP fixture, so no real data is needed.
 - E1 shuffle invariance for BoW;
 - length-bucket boundaries;
 - the CLI;
+- end-to-end query (typed text → encoder → Member 2 index) and refusal of corpus vectors from another checkpoint;
 - a full end-to-end smoke pipeline.
 
 **Smoke pipeline** (`python -m src.cli smoke`): runs the whole system (prepare, train 6 variants ×
@@ -464,6 +493,8 @@ $py = ".venv\Scripts\python.exe"
 & $py -m src.cli export --config configs/lstm.yaml --seed 42 --corpus-size 500000 --device cuda --replace
 & $py -m experiments.search_questions --questions q2 q6 q7 --seeds 42 43 44
 & $py -m experiments.search_questions --questions q5 --seeds 42
+& $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000   # official end-to-end latency
+& $py -m src.cli query --config configs/lstm.yaml --seed 42 --text "How do I learn Python?"          # live demo
 ```
 
 **Environment.**
@@ -485,12 +516,9 @@ $py = ".venv\Scripts\python.exe"
    - A cosine-based loss or in-batch negatives would probably help, especially the Transformer.
    - The hyperparameters were frozen by the spec, so any such change must be a separate, labelled variant.
 5. **Disk space.** C: had about 2 GB free, so 500k exports exist only for LSTM seed 42. Question 5 is therefore measured on one seed.
-6. **Member 2 follow-ups** (deferred by the team):
-   - runners mix the validation and test splits;
-   - the mock-data geometry is degenerate;
-   - `peak_rss` is not a true peak;
-   - FAISS thread count is not pinned;
-   - the loader keys directories by `encoder.type`, not by variant name (`lstm_last` needs an override).
+6. **Member 2 review findings: resolved.**
+   - All items are fixed and covered by `search/tests/test_fixes.py`; see `search/README.md`.
+   - Only one 500k export exists (LSTM seed 42), so E5 still uses one seed.
 7. **The 33+ token bucket is empty** in the test queries (longest is 31 tokens), so long-question claims rest on 103 queries of 17–31 tokens.
 
 ## 14. File map
@@ -509,7 +537,8 @@ src/
   cli.py        prepare-data, prepare-vocab, train, evaluate, export, validate-export, experiment, smoke, info, run-all
 experiments/    common.py, word_shuffle.py (E1), length_buckets.py (E3), pooling_comparison.py (E4),
                 search_questions.py (Q2/Q5/Q6/Q7 on the test split)
-search/         Member 2: flat.py, hnsw.py, ivf.py, lsh.py, metrics.py, loader.py, benchmark.py, experiments.py
+  end_to_end.py encoder + Member 2 index, live query and end-to-end latency (`src.cli query`)
+search/         Member 2: flat.py, hnsw.py, ivf.py, lsh.py, metrics.py, loader.py, benchmark.py, experiments.py, README.md
 tests/          Member 1 tests (+ search/tests for Member 2)
 docs/           PROJECT_REPORT.md (this file), QUESTIONS.md, member1.md
 ```

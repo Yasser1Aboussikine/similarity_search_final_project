@@ -179,6 +179,26 @@ def cmd_smoke(args) -> int:
     return 0
 
 
+def cmd_query(args) -> int:
+    from src.end_to_end import main_query
+    from src.training.trainer import resolve_device
+
+    if not args.text and args.benchmark <= 0:
+        raise SystemExit("error: give --text QUESTION (repeatable) and/or --benchmark N")
+    cfg = _cfg(args)
+    device = str(resolve_device(args.device))
+    summary = main_query(cfg, args.root, device, args.text, args.benchmark, args.corpus_size)
+    if args.benchmark > 0:
+        from src.config import Paths
+        from src.utils import write_json
+
+        out = Paths(cfg, args.root).results / "end_to_end" / f"{summary['variant']}_seed{summary['seed']}_{summary['index']}_{summary['corpus_size']}_{device}.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_json(out, summary)
+        print(f"[query] wrote {out}")
+    return 0
+
+
 def cmd_info(args) -> int:
     from src.config import Paths, variant_name
     from src.data.glove import load_table
@@ -301,6 +321,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--work-dir", default=None)
     sp.add_argument("--keep", action="store_true", help="Keep the temporary smoke directory.")
     sp.set_defaults(func=cmd_smoke)
+    sp = sub.add_parser("query", help="End-to-end search: encode typed text + Member 2 index (with latency).")
+    common(sp, seed=True)
+    sp.add_argument("--device", default="cpu", help="cpu (default, demo setting) | cuda | auto")
+    sp.add_argument("--text", action="append", default=[], help="Question to search (repeatable).")
+    sp.add_argument("--benchmark", type=int, default=0, help="Time N test queries end to end (encode + search).")
+    sp.add_argument("--corpus-size", type=int, default=None, help="10000 | 100000 | 500000 (needs that export).")
+    sp.set_defaults(func=cmd_query)
     sp = sub.add_parser("info", help="Parameter counts for a variant config.")
     common(sp); sp.set_defaults(func=cmd_info)
     sp = sub.add_parser("run-all", help="Sequentially train/export all variants and seeds, then experiments.")

@@ -109,3 +109,28 @@ def test_full_smoke_pipeline(tmp_path):
     assert e1["bow"]["mean_drop_pp"] == pytest.approx(0.0, abs=1e-9)
     assert (tmp_path / "results" / "e3_length_buckets" / "e3_length_buckets.png").exists()
     assert (tmp_path / "results" / "e4_pooling" / "paired_differences.csv").exists()
+
+
+def test_end_to_end_query_and_checkpoint_guard(trained_env, variant_cfg, capsys):
+    import json as _json
+
+    from src.end_to_end import IncompatibleIndexError, main_query
+    from src.export import export_variant
+
+    root = trained_env["root"]
+    cfg = variant_cfg("lstm", extra=["search.index=hnsw"])
+    export_variant(cfg, root, device="cpu", corpus_size=600, replace=True)
+    summary = main_query(cfg, root, "cpu", ["what is w1 ?"], n_benchmark=10, corpus_size=600)
+    out = capsys.readouterr().out
+    assert "Q: what is w1 ?" in out and "end-to-end" in out
+    bench = summary["benchmark"]
+    assert bench["n_queries"] == 10 and 0.0 <= bench["recall_at_10"] <= 1.0
+    assert bench["end_to_end_p50_ms"] >= bench["search_p50_ms"] > 0
+    # Corpus vectors from another checkpoint must be refused, not searched silently.
+    meta_path = root / "artifacts" / "embeddings" / "lstm" / "seed_42" / "metadata.json"
+    meta = _json.loads(meta_path.read_text())
+    meta["checkpoint_id"] = meta["checkpoint"] = "sha256:other"
+    meta_path.write_text(_json.dumps(meta))
+    with pytest.raises(IncompatibleIndexError, match="Re-export"):
+        main_query(cfg, root, "cpu", ["what is w1 ?"], n_benchmark=0, corpus_size=600)
+    export_variant(cfg, root, device="cpu", corpus_size=600, replace=True)

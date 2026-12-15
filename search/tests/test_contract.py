@@ -252,7 +252,9 @@ def test_experiment_runners_and_live_swap_smoke(tmp_path: Path) -> None:
         out_dir=tmp_path / "e6",
         seeds=[42],
     )
-    assert len(e6_df) == 2
+    # Matched + incompatible conditions on exact Flat and on the configured HNSW.
+    assert len(e6_df) == 4
+    assert set(e6_df["index"]) == {"flat", "hnsw"}
     assert bool(e6_df["provenance_guard_rejected_without_flag"].all())
     assert (tmp_path / "e6" / "e6_incompatible_spaces.png").exists()
 

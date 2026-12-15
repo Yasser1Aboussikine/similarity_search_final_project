@@ -47,6 +47,57 @@ class ArtifactBundle:
     planted_neighbor_ids: np.ndarray | None = None
     corpus_df: pd.DataFrame | None = field(default=None, repr=False)
     queries_df: pd.DataFrame | None = field(default=None, repr=False)
+    query_split: str | None = None
+
+
+# Split names written by Member 1 (`validation`, `test`) and accepted aliases.
+_SPLIT_EQUIVALENTS: dict[str, frozenset[str]] = {
+    "validation": frozenset({"validation", "val", "valid", "dev"}),
+    "test": frozenset({"test"}),
+}
+
+# Keys every real (`source: qqp`) Member 1 export must carry.
+REQUIRED_REAL_METADATA_KEYS: tuple[str, ...] = ("encoder", "seed", "dimension", "normalized", "checkpoint_id")
+
+
+def _canonical_split_name(split: str) -> str:
+    name = str(split).strip().lower()
+    for canonical, names in _SPLIT_EQUIVALENTS.items():
+        if name in names:
+            return canonical
+    raise ValueError(f"Unsupported query split {split!r}; expected 'validation' (or 'val') or 'test'.")
+
+
+def validate_export_metadata(
+    meta: dict[str, Any],
+    embeddings: np.ndarray,
+    expected_seed: int | None,
+    path: Path,
+) -> None:
+    """Check metadata against the arrays it describes (dimension, seed, raw vectors).
+
+    Real QQP exports must carry every key in `REQUIRED_REAL_METADATA_KEYS`; other
+    sources (mock, synthetic, legacy fixtures) are checked only for the keys present.
+    """
+    source = str(meta.get("source", "")).lower()
+    if source == "qqp":
+        missing = [k for k in REQUIRED_REAL_METADATA_KEYS if k not in meta]
+        if missing:
+            raise ValueError(f"metadata.json at {path} is missing required key(s): {missing}.")
+    dim = meta.get("dimension", meta.get("output_dim"))
+    if dim is not None and int(dim) != int(embeddings.shape[1]):
+        raise ValueError(
+            f"metadata.json at {path} declares dimension {dim}, but embeddings have d={embeddings.shape[1]}."
+        )
+    if expected_seed is not None and "seed" in meta and int(meta["seed"]) != int(expected_seed):
+        raise ValueError(
+            f"metadata.json at {path} declares seed {meta['seed']}, but it was loaded as seed_{expected_seed}."
+        )
+    if meta.get("normalized") is True:
+        raise ValueError(
+            f"metadata.json at {path} declares normalized=true; the contract requires raw vectors "
+            "(normalization is a search-time choice)."
+        )
 
 
 def load_ground_truth_json(path: str | Path) -> dict[int, list[int]]:
@@ -171,8 +222,14 @@ def _apply_corpus_subset(
     corpus_size: int | None,
     subsets_dir: Path | None,
     is_direct_bundle: bool,
+    allow_prefix: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Filter corpus down to a requested nested subset while preserving ID alignment."""
+    """Filter corpus down to a requested nested subset while preserving ID alignment.
+
+    Real exports must use the frozen `subsets/corpus_<N>.npy` manifests: a silent
+    prefix could select a different corpus than the one every other result used.
+    `allow_prefix=False` (real data) therefore raises when the manifest is missing.
+    """
     if corpus_size is None or corpus_size == corpus_ids.shape[0]:
         return corpus_embeddings, corpus_ids
 
@@ -217,8 +274,14 @@ def _apply_corpus_subset(
             f"({corpus_ids.shape[0]}) and no subset file exists."
         )
 
-    # In mock mode or when no explicit subset file is saved, take the deterministic
-    # nested prefix `[:corpus_size]` so 10k subset is nested inside 100k inside 500k.
+    if not allow_prefix:
+        raise FileNotFoundError(
+            f"Subset manifest {subset_file} not found for corpus_size={corpus_size}. Real exports "
+            "must be sliced with the frozen subsets/ manifests, not an implicit prefix."
+        )
+
+    # Mock/synthetic bundles without manifests: take the deterministic nested
+    # prefix `[:corpus_size]` so 10k is nested inside 100k inside 500k.
     if is_direct_bundle or subset_file is None or not subset_file.exists():
         return (
             np.ascontiguousarray(corpus_embeddings[:corpus_size], dtype=np.float32),
@@ -306,8 +369,9 @@ def load_artifacts(
         allow_incompatible_space: Must remain `False` for all normal search runs;
             set `True` exclusively in Experiment E6 to study mismatched encoders.
         load_text_csvs: If True and `corpus.csv` / `queries.csv` exist, load them.
-        split: Optional query split filter (`"val"` or `"test"`) when `queries.csv`
-            is present.
+        split: Optional query split filter: `"validation"` (alias `"val"`) or `"test"`,
+            selected by the `split` column of `queries.csv`. Required to exist for real
+            exports; ignored (with `query_split=None`) for mock bundles without CSVs.
 
     Returns:
         Validated `ArtifactBundle` ready for `SearchIndex.build()` and `.search()`.
@@ -353,6 +417,8 @@ def load_artifacts(
         allow_incompatible_space=allow_incompatible_space,
     )
 
+    is_mock = is_direct or str(corpus_meta.get("source", "")).lower() == "mock"
+
     raw_corpus_emb = _load_npy_strict(corpus_dir / "corpus_embeddings.npy", "corpus_embeddings.npy")
     raw_corpus_ids = _load_npy_strict(corpus_dir / "corpus_ids.npy", "corpus_ids.npy")
     raw_query_emb = _load_npy_strict(query_dir / "query_embeddings.npy", "query_embeddings.npy")
@@ -378,6 +444,18 @@ def load_artifacts(
         require_unique=True,
     )
 
+    # Seed/directory consistency is enforced for real exports; mock fixtures may
+    # deliberately store differently seeded spaces under one seed folder.
+    validate_export_metadata(corpus_meta, corpus_emb, None if is_mock else seed, corpus_dir / "metadata.json")
+    if query_dir != corpus_dir:
+        query_is_mock = str(query_meta.get("source", "")).lower() == "mock" or is_direct
+        validate_export_metadata(
+            query_meta,
+            query_emb,
+            None if query_is_mock else (query_seed if query_seed is not None else seed),
+            query_dir / "metadata.json",
+        )
+
     root_for_shared = corpus_dir if is_direct else base_path
     subsets_dir = root_for_shared / "subsets"
     corpus_emb, corpus_ids = _apply_corpus_subset(
@@ -386,6 +464,7 @@ def load_artifacts(
         corpus_size=corpus_size,
         subsets_dir=subsets_dir,
         is_direct_bundle=is_direct,
+        allow_prefix=is_mock,
     )
 
     # Optional text CSVs (`corpus.csv`, `queries.csv`) and optional query split filtering.
@@ -394,6 +473,12 @@ def load_artifacts(
     corpus_csv_path = root_for_shared / "corpus.csv"
     queries_csv_path = root_for_shared / "queries.csv"
 
+    resolved_split: str | None = None
+    if split is not None and not queries_csv_path.exists() and not is_mock:
+        raise FileNotFoundError(
+            f"Requested split={split!r}, but {queries_csv_path} does not exist; real exports "
+            "select queries by the split column of queries.csv."
+        )
     if (load_text_csvs or split is not None) and queries_csv_path.exists():
         queries_df = pd.read_csv(queries_csv_path)
         if not {"qid", "text"}.issubset(queries_df.columns):
@@ -403,8 +488,11 @@ def load_artifacts(
                 raise ValueError(
                     f"Requested split={split!r}, but {queries_csv_path} has no 'split' column."
                 )
+            resolved_split = _canonical_split_name(split)
+            names = _SPLIT_EQUIVALENTS[resolved_split]
+            split_col = queries_df["split"].astype(str).str.strip().str.lower()
             allowed_qids = set(
-                queries_df.loc[queries_df["split"] == split, "qid"].astype(int).tolist()
+                queries_df.loc[split_col.isin(names), "qid"].astype(int).tolist()
             )
             keep_mask = np.isin(query_ids, np.fromiter(allowed_qids, dtype=np.int64))
             if not np.any(keep_mask):
@@ -465,4 +553,5 @@ def load_artifacts(
         planted_neighbor_ids=planted,
         corpus_df=corpus_df,
         queries_df=queries_df,
+        query_split=resolved_split,
     )
