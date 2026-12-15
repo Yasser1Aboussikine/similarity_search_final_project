@@ -1,0 +1,64 @@
+# Shared base configuration (Member 1 + Member 2).
+# Variant files inherit this via `inherit: base.yaml`.
+# Precedence: base.yaml < variant file < CLI --override / --seed.
+seed: 42
+data:
+  corpus_size: 100000
+  split_seed: 42
+  artifacts_root: artifacts
+  processed_dir: data/processed
+  qqp_path: data/raw/questions.csv
+  glove_path: data/raw/glove.6B.300d.txt
+  validation_queries: 1000
+  test_queries: 1000
+  subset_sizes: [10000, 100000, 500000]
+  supervised_ratios: [0.8, 0.1, 0.1]
+  id_conflict_policy: text_identity  # error | text_identity (Kaggle file reuses qids; see README)
+  max_group_fraction: 0.05       # fail if one positive component exceeds 5% of questions
+  min_train_pairs: 10000
+encoder:
+  type: lstm                     # bow | rnn | lstm | gru | transformer
+  pooling: mean                  # mean | last | max  (bow: mean only)
+  word_embedding_dim: 300
+  hidden_dim: 256
+  recurrent_layers: 1
+  transformer_layers: 2
+  attention_heads: 4
+  feedforward_dim: 512
+  dropout: 0.1                   # Transformer only; no recurrent dropout with 1 layer
+  freeze_word_embeddings: true
+text:
+  max_length: 64
+  lowercase: true
+  padding: right
+training:
+  optimizer: adamw
+  learning_rate: 0.001
+  batch_size: 128
+  weight_decay: 0.0001
+  margin: 1.0
+  gradient_clip_norm: 1.0
+  max_epochs: 10
+  patience: 2
+  gpu_budget_minutes_per_seed: 40
+  mixed_precision: false
+  num_workers: 0
+  validation_reserve_factor: 1.5 # stop early enough to afford ~1.5x a measured validation pass
+paths:
+  checkpoints_root: checkpoints
+  results_root: results/member1
+  vocab_dir: data/processed/vocab
+search:
+  index: hnsw
+  metric: cosine
+  normalize: true
+  top_k: 10
+  lsh: { n_bits: 12, n_tables: 16, fallback: none }
+  ivf: { nlist: 512, nprobe: 16 }
+  hnsw: { M: 32, ef_construction: 200, ef_search: 64 }
+evaluation:
+  batch_size: 1
+  warmup_queries: 100
+  repetitions: 3
+  inference_batch_size: 256
+  cpu_threads: 1

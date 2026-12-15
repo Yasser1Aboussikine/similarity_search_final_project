@@ -28,3 +28,8 @@ ENV/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Member 1: raw/processed data, checkpoints (large, regenerable)
+data/
+checkpoints/
+*.jsonl

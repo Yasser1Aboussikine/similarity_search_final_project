@@ -1,0 +1,11 @@
+# Tested with Python 3.11.x (uv venv), Windows 11, NVIDIA GTX 1660 Ti, CUDA 12.6 wheels.
+# GPU PyTorch: uv pip install torch --index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1
+numpy==2.4.6
+pandas==3.1.2
+faiss-cpu==1.16.1
+PyYAML==6.0.4
+matplotlib==3.11.2
+psutil==7.2.2
+tqdm==4.70.1
+pytest==9.2.0
