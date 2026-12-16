@@ -184,7 +184,16 @@ A *group* (a "connected component") is everything you can reach by following lin
   - 387,722 questions are alone (no labelled duplicate);
   - 48,187 groups have 2 questions and 7,241 have 3;
   - the largest group has 108.
-- **Safety check:** if one group held more than 5 % of all questions (`max_group_fraction`), the program stops.
+- **Safety check: no giant group (`max_group_fraction` = 5 %).**
+  - **Why a giant group is a problem.** A group can never be split (that would be leakage), so it must go
+    *whole* into one split. 5 % of 537,178 is about 26,900 questions, while validation and test hold about
+    53,700 each. A group that big would make up half of whichever held-out split received it, so that split
+    would mostly measure one cluster. Putting it in train instead would remove a large region of the data from evaluation.
+  - **A giant group usually signals bad labels.** Duplicate chains drift: "lose weight" ≡ "lose weight fast" ≡
+    "fastest way to get fit" ≡ "get fit at the gym" ≡ "build muscle at the gym"… Each link is plausible, but
+    union-find follows all of them and can join thousands of unrelated questions into one "group".
+  - **So the program stops** with an error instead of producing a skewed or leaky split silently. A human must look at the data first.
+  - **In our data the check passed easily.** The largest group has 108 questions (0.02 %), about 250 times below the limit.
 
 #### Step 2: put whole groups into train / validation / test (`assign_groups`)
 
