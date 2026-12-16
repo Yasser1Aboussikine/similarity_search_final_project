@@ -28,7 +28,7 @@ CSS = """
 body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 9.5pt; line-height: 1.33;
        color: #191919; }
 h1 { font-size: 13pt; margin: 0 0 3pt 0; line-height: 1.2; }
-h2 { font-size: 10pt; margin: 7pt 0 2pt 0; border-bottom: 0.6pt solid #bbb; padding-bottom: 1pt; }
+h2 { font-size: 10pt; margin: 7pt 0 2pt 0; border-bottom: 0.6pt solid #bbb; padding-bottom: 1pt; break-after: avoid; }
 p { margin: 2.5pt 0; text-align: justify; }
 ul { margin: 1pt 0 2.5pt 0; padding-left: 13pt; }
 li { margin: 0.4pt 0; text-align: justify; }

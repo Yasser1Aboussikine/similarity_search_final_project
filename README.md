@@ -13,9 +13,9 @@ interchangeable parts:
 Every part can be swapped with a one-line config change, and each part's effect on quality and speed is measured.
 
 **Result:**
-- **LSTM + HNSW answers a typed question in 1.85 ms (p50) / 2.73 ms (p95) at 500k questions**, with
-  Recall@10 = 0.70. The target is under 50 ms.
-- Best encoder at 100k with exact search: LSTM, 0.801 ± 0.010. It is statistically tied with the GRU (0.789 ± 0.016).
+- **LSTM + HNSW answers a typed question in 1.38 ms (p50) / 1.93 ms (p95) at 500k questions**, with
+  Recall@10 = 0.705. The target is under 50 ms.
+- Best encoder at 100k with exact search: LSTM, 0.812 ± 0.010. It is significantly ahead of the GRU (0.793 ± 0.005; paired test p = 0.010).
 
 | Document | Contents |
 |---|---|

@@ -87,12 +87,12 @@ to 500,000 Quora questions, fast enough for interactive use: under **50 ms** per
 
 | | Result |
 |---|---|
-| Best encoder | **LSTM with mean pooling**, Recall@10 = **0.801 ± 0.010** |
-| Runners-up | GRU 0.789, RNN 0.776 |
-| GloVe-average baseline | 0.759 |
-| Transformer | 0.633 |
-| LSTM last-state pooling | 0.604 |
-| Latency | **1.85 ms p50 / 2.73 ms p95 end to end at 500k**: typed text → LSTM on CPU → HNSW, with Recall@10 0.702. Exact brute force at 500k takes 38 / 45 ms. The target is under 50 ms. |
+| Best encoder | **LSTM with mean pooling**, Recall@10 = **0.812 ± 0.010**, significantly ahead of the GRU (p = 0.010) |
+| Runners-up | LSTM with max pooling 0.797 (untrained for 2 of 3 seeds, §6), GRU 0.793, RNN 0.780 |
+| GloVe-average baseline | 0.762 |
+| Transformer | 0.638 |
+| LSTM last-state pooling | 0.630 |
+| Latency | **1.38 ms p50 / 1.93 ms p95 end to end at 500k**: typed text → LSTM on CPU → HNSW, with Recall@10 0.705. Exact brute force at 500k takes 34 / 40 ms. The target is under 50 ms. |
 
 ---
 
@@ -336,10 +336,10 @@ The three sizes are three nested versions of that haystack: the same answers eac
 **Why three sizes:**
 - **100k is the main development size.** The course brief says to develop on 100k, and all encoder comparisons (Q1–Q4, Q6, Q7, the main results table) use it.
 - **10k → 100k → 500k is the scaling experiment (Q5): what does 10× more data cost?**
-  - Brute force compares the query with *every* item, so it gets about 10× slower per step: 0.7 → 7 → 32 ms.
-  - HNSW barely slows down (about 0.5 ms at 500k), but takes longer to build (163 s at 500k).
-  - Recall drops as the corpus grows (0.886 → 0.801 → 0.717), *even with exact search*. The answers are identical at every size; there are simply more look-alike distractors competing for the 10 places.
-- **500k is the "done when" test:** the best configuration must answer in under 50 ms at 500k. Ours takes 1.85 ms end to end.
+  - Brute force compares the query with *every* item, so it gets about 10× slower per step: 0.5 → 5.7 → 28 ms.
+  - HNSW barely slows down (0.35 ms at 500k), but takes longer to build (143 s at 500k).
+  - Recall drops as the corpus grows (0.893 → 0.812 → 0.720), *even with exact search*. The answers are identical at every size; there are simply more look-alike distractors competing for the 10 places.
+- **500k is the "done when" test:** the best configuration must answer in under 50 ms at 500k. Ours takes 1.38 ms end to end.
 
 **Example.**
 - Test query: *"Is Volkswagen a good reliable car?"*. Its labelled duplicate is one of the 3,660 targets, so it sits in the first positions of the list and is in all three corpora.
@@ -435,14 +435,14 @@ machine, and the SHA-256 fingerprints in the manifest prove it.
 
 | Component | Choice | Why |
 |---|---|---|
-| Tokenizer | Lowercase, NFC, regex `\w+(?:['’]\w+)*\|[^\w\s]`: a word (an apostrophe may stay inside it), or one punctuation mark | "don't" stays one token; "?" is kept, because it marks a question |
-| Length | At most 64 tokens; longer questions keep their first 64. 457 of 537,178 questions are truncated; no test query is. | bounds memory and time |
+| Tokenizer | Lowercase, NFC, fold ’ to '; split contractions GloVe-style (*don't* → `do` `n't`, *what's* → `what` `'s`, also `'m` `'re` `'ve` `'ll` `'d`); otherwise a word (other apostrophes stay inside, *o'neill*) or one punctuation mark | GloVe has `n't` and `'s` but not *don't* or *what's*, so whole contractions would all be `<UNK>`; "?" is kept, because it marks a question |
+| Length | At most 64 tokens; longer questions keep their first 64. 513 of 537,178 questions are truncated; no test query is. | bounds memory and time |
 | Special IDs | `<PAD>` = 0, `<UNK>` = 1 | padding for batching; one shared token for unknown words |
-| Vocabulary | **Train-only**: tokens of the 96,339 questions in `train_pairs.csv` that exist in GloVe. Size 29,474. | no test words leak into the model |
+| Vocabulary | **Train-only**: tokens of the 96,339 questions in `train_pairs.csv` that exist in GloVe. Size 29,644. | no test words leak into the model |
 | Word vectors | GloVe 6B 300d (`glove.6B.300d.txt`, SHA-256 `a12599d4…`), **frozen** during training | spec requirement; keeps the trainable part small |
 | `<PAD>` row | All zeros | padding must carry no signal |
-| `<UNK>` row | `default_rng(42).standard_normal(300) × 0.05` (small and fixed) | 6,345 training token types not in GloVe share it |
-| UNK rate | Train 2.55 %, validation 2.82 %, test 2.85 % | out-of-vocabulary text is not a major factor |
+| `<UNK>` row | `default_rng(42).standard_normal(300) × 0.05` (small and fixed) | 5,124 training token types not in GloVe share it |
+| UNK rate | Train 1.80 %, validation 2.07 %, test 2.07 % (2.55 / 2.82 / 2.85 % before contractions were split) | out-of-vocabulary text is not a major factor |
 | Cache | Every question is tokenized once into `token_cache.npz` (flat IDs + offsets + original lengths) | training and evaluation never re-tokenize |
 
 **What GloVe is.** A public table that gives each English word a 300-number vector, learned from 6 billion
@@ -458,7 +458,7 @@ encoders start from this knowledge rather than learning words from 87k pairs.
 Every encoder uses the mask so that padding never changes a sentence's vector (§5).
 
 **Why train-only.** Building the vocabulary from all questions would let test-split words shape the
-model. The small gap between train and test UNK rates (2.55 % vs 2.85 %) shows this costs little.
+model. The small gap between train and test UNK rates (1.80 % vs 2.07 %) shows this costs little.
 
 ---
 
@@ -468,7 +468,7 @@ model. The small gap between train and test UNK rates (2.55 % vs 2.85 %) shows t
 into **one** sentence vector. The variants differ only in *how* they combine words.
 
 All encoders:
-- share the frozen GloVe layer (8,842,200 frozen numbers = 29,474 words × 300);
+- share the frozen GloVe layer (8,893,200 frozen numbers = 29,644 words × 300);
 - share the mask convention (`True` = real token);
 - output **raw** vectors.
 
@@ -577,17 +577,18 @@ for epoch 1..10:
 - `run_meta.json`: status, stop reason, parameter counts, environment, git commit, source hashes, fingerprints.
 - The resolved config.
 
-**What happened** (all 15 neural runs finished with status `complete`, stop reason `patience`):
+**What happened** (all 18 neural runs finished with status `complete`, stop reason `patience`):
 
 | Variant | Validation R@10 per epoch (seed 42; epoch 0 = untrained) | Best epochs (42/43/44) | Mean time |
 |---|---|---|---:|
-| rnn | 0.720 → **0.757** → 0.723 → 0.715 | 1, 2, 1 | 63 s |
-| lstm | 0.694 → 0.774 → 0.787 → **0.790** → 0.790 → 0.769 → 0.754 | 4, 3, 2 | 100 s |
-| gru | 0.691 → **0.781** → 0.772 → 0.777 | 1, 3, 1 | 76 s |
-| transformer | 0.469 → 0.583 → **0.588** → 0.560 → 0.571 | 2, 1, 1 | 125 s |
-| lstm_last | 0.518 → **0.600** → 0.589 → 0.593 | 1, 2, 1 | 68 s |
+| rnn | 0.713 → **0.756** → 0.725 → 0.688 | 1, 1, 1 | 60 s |
+| lstm | 0.689 → 0.781 → 0.790 → **0.797** → 0.784 → 0.773 | 3, 3, 4 | 111 s |
+| gru | 0.689 → **0.778** → 0.767 → 0.777 | 1, 2, 2 | 75 s |
+| transformer | 0.470 → **0.612** → 0.569 → 0.566 | 1, 1, 2 | 117 s |
+| lstm_last | 0.519 → **0.612** → 0.589 → 0.599 | 1, 2, 3 | 86 s |
+| lstm_max | **0.780** → 0.774 → 0.753 | **0**, 1, **0** | 50 s |
 
-**Observation.** Training loss kept falling every epoch (e.g. LSTM 0.173 → 0.098) while validation recall
+**Observation.** Training loss kept falling every epoch (e.g. LSTM 0.172 → 0.105) while validation recall
 peaked after 1–4 epochs. Two causes are likely:
 - **Objective mismatch.**
   - The loss works on raw Euclidean distance, but retrieval ranks by cosine (the angle).
@@ -599,6 +600,12 @@ Every run finished far inside the 40-minute budget.
 **Note on initialization.** The *untrained* RNN, LSTM and GRU already score about 0.69–0.72, close to BoW.
 Their input is GloVe, and a random recurrent network roughly averages it. The Transformer starts much lower
 (0.47) because its random input projection scrambles the GloVe vectors.
+
+**Max pooling is the exception.** The untrained LSTM with max pooling scores 0.78–0.80, *above* BoW (0.752),
+and training only lowers it: for seeds 42 and 44 the kept checkpoint is the untrained network (best epoch 0).
+A max over 256 random nonlinear features of the word vectors already acts as a strong, order-light bag of
+words, and this contrastive loss does not improve it. Its test score (0.797) is therefore reported, but not
+counted as a learned improvement.
 
 ---
 
@@ -662,13 +669,13 @@ BoW seeds 43 and 44 are hardlinks of seed 42's arrays, because BoW is determinis
 - that there are no near-zero vectors;
 - that the IDs match the subset and query files.
 
-All 18 exports (6 variants × 3 seeds, 100k) pass. 500k exports exist for LSTM seeds 42, 43 and 44; they are used
+All 21 exports (7 variants × 3 seeds, 100k) pass. 500k exports exist for LSTM seeds 42, 43 and 44; they are used
 for question 5 and the end-to-end latency.
 
 **Integration gate.** Member 2's `load_artifacts` + `FlatIndex` on the real LSTM seed-42 export gives test
-Recall@10 = **0.8019**, identical to Member 1's own evaluator. Two independent implementations agreeing to
+Recall@10 = **0.8220**, identical to Member 1's own evaluator. Two independent implementations agreeing to
 4 decimals is strong evidence that the file contract is understood the same way on both sides.
-- Member 2's `benchmark` command reproduces the same 0.8019 on the test split. Before the split fix it mixed both splits and reported 0.796.
+- Member 2's E2 runner reproduces the same 0.8220 for exact cosine on the test split. Before the split fix, Member 2's `benchmark` command mixed both splits.
 - It runs every index on the real exports.
 
 **End-to-end system** (`src/end_to_end.py`, `python -m src.cli query`):
@@ -745,53 +752,58 @@ The full list is in [`search/README.md`](../search/README.md#changes-after-the-c
 
 | Variant | Validation R@10 | **Test R@10** | Trainable params |
 |---|---:|---:|---:|
-| lstm | 0.7886 ± 0.0030 | **0.8007 ± 0.0098** | 571,392 |
-| gru | 0.7792 ± 0.0021 | 0.7892 ± 0.0156 | 428,544 |
-| rnn | 0.7551 ± 0.0108 | 0.7764 ± 0.0092 | 142,848 |
-| bow | 0.7534 | 0.7594 | 0 |
-| transformer | 0.6066 ± 0.0159 | 0.6326 ± 0.0103 | 1,131,264 |
-| lstm_last | 0.5890 ± 0.0114 | 0.6040 ± 0.0117 | 571,392 |
+| lstm | 0.7904 ± 0.0061 | **0.8117 ± 0.0096** | 571,392 |
+| lstm_max † | 0.7863 ± 0.0104 | 0.7970 ± 0.0080 | 571,392 |
+| gru | 0.7739 ± 0.0047 | 0.7928 ± 0.0051 | 428,544 |
+| rnn | 0.7586 ± 0.0068 | 0.7798 ± 0.0063 | 142,848 |
+| bow | 0.7523 | 0.7618 | 0 |
+| transformer | 0.6160 ± 0.0032 | 0.6384 ± 0.0099 | 1,131,264 |
+| lstm_last | 0.6057 ± 0.0086 | 0.6296 ± 0.0032 | 571,392 |
+
+† Best checkpoint is the untrained network for seeds 42 and 44 (§6).
 
 **Is the ranking real or noise?** (`python -m experiments.significance`, paired bootstrap over the 1,000
 test queries, each query's recall averaged over the 3 seeds; `results/member1/significance/`)
 
 | Comparison | Difference | 95 % CI | Significant? |
 |---|---:|---|---|
-| LSTM − GRU | +1.2 pts | [−0.3, +2.6] | no (p = 0.11) |
-| LSTM − RNN | +2.4 pts | [+0.6, +4.3] | **yes** (p = 0.009) |
-| LSTM − BoW | +4.1 pts | [+1.9, +6.4] | **yes** (p < 0.001) |
-| GRU − BoW | +3.0 pts | [+0.7, +5.3] | **yes** (p = 0.014) |
-| GRU − RNN, RNN − BoW | +1.3, +1.7 pts | both include 0 | no |
-| any recurrent/BoW − Transformer or LSTM-last | +13 to +20 pts | far from 0 | **yes** |
+| LSTM − GRU | +1.9 pts | [+0.4, +3.3] | **yes** (p = 0.010) |
+| LSTM − LSTM-max | +1.5 pts | [−0.2, +3.1] | no (p = 0.08) |
+| LSTM − RNN | +3.2 pts | [+1.4, +5.0] | **yes** (p < 0.001) |
+| LSTM − BoW | +5.0 pts | [+2.7, +7.3] | **yes** (p < 0.001) |
+| GRU − BoW | +3.1 pts | [+0.8, +5.5] | **yes** (p = 0.008) |
+| GRU − RNN, RNN − BoW | +1.3, +1.8 pts | both include 0 | no |
+| any recurrent/BoW − Transformer or LSTM-last | +12 to +18 pts | far from 0 | **yes** |
 
 - Each variant's Recall@10 has a 95 % CI of about ±0.02 from query sampling alone.
-- For any two of the top four encoders, 62–70 % of queries get exactly the same recall; the ranking is decided by the remaining third.
+- For any two of the top four encoders (LSTM, GRU, RNN, BoW), 62–71 % of queries get exactly the same recall; the ranking is decided by the remaining third.
 
 **Reading the table:**
-- The gated recurrent models are best: **LSTM and GRU are statistically tied**; both beat BoW, and the LSTM also beats the RNN.
-- The parameter-free GloVe average is a **strong baseline**: the trained RNN beats it by only 1.7 points.
+- The gated recurrent models are best. **The LSTM is significantly ahead of the GRU** (before contractions were split, the two were tied: p = 0.11); both beat BoW, and the LSTM also beats the RNN.
+- The parameter-free GloVe average is a **strong baseline**: the trained RNN beats it by only 1.8 points.
 - The Transformer, despite having the most parameters, is 17 points behind the LSTM.
-- Last-state pooling costs the LSTM 20 points (question 4 explains why).
+- Last-state pooling costs the LSTM 18 points (question 4 explains why).
 - Test scores are slightly higher than validation for every model. That's a property of the two query sets, not overfitting to test: test was never used for any decision.
 
 **Why the Transformer is weak here.** Its vectors occupy a very narrow cone: two random corpus questions have
-cosine **0.995** in its space, compared with 0.22 for the LSTM. When everything points almost the same way,
+cosine **0.996** in its space, compared with 0.25 for the LSTM. When everything points almost the same way,
 small differences must carry all the meaning.
 
 | Encoder | Mean cosine between random corpus questions |
 |---|---:|
-| lstm | 0.221 |
-| gru | 0.594 |
-| lstm_last | 0.675 |
-| bow | 0.770 |
-| rnn | 0.986 |
-| transformer | 0.995 |
+| lstm | 0.245 |
+| gru | 0.623 |
+| lstm_last | 0.681 |
+| bow | 0.771 |
+| lstm_max | 0.825 |
+| rnn | 0.982 |
+| transformer | 0.996 |
 
 The RNN is almost as collapsed yet still retrieves well, so cone collapse alone does not explain the gap.
 A more likely cause is under-training: a 2-layer Transformer trained from scratch on 87k pairs for 1–2 epochs.
 Attention models are known to need more data than recurrent ones.
 
-### 10.2 Latency (LSTM seed 42, single query, exact Flat, 100k corpus, 200 test queries)
+### 10.2 Latency (LSTM seed 42, single query, exact Flat, 100k corpus, 200 test queries; measured before contractions were split, which does not affect timing)
 
 | Device | Encode p50 / p95 | Search p50 / p95 | End-to-end p50 / p95 |
 |---|---|---|---|
@@ -808,12 +820,12 @@ text to top-10 IDs: encoding with the LSTM (seed 42) on CPU, then search with Me
 
 | Index | Recall@10 | Encode p50 / p95 | Search p50 / p95 | **End-to-end p50 / p95** |
 |---|---:|---|---|---|
-| HNSW (M 32, efSearch 64) | 0.702 | 1.29 / 1.93 ms | 0.55 / 0.84 ms | **1.85 / 2.73 ms** |
-| Flat (exact) | 0.730 | 1.69 / 2.27 ms | 36.2 / 42.8 ms | **38.0 / 44.7 ms** |
+| HNSW (M 32, efSearch 64) | 0.705 | 0.95 / 1.35 ms | 0.42 / 0.63 ms | **1.38 / 1.93 ms** |
+| Flat (exact) | 0.725 | 1.48 / 2.05 ms | 32.6 / 38.7 ms | **34.2 / 40.5 ms** |
 
 - Both meet the 50 ms goal at 500k.
-- Brute force has only about 5 ms of headroom at p95 on one core, and would miss the goal at around 600k+.
-- HNSW is about 20× faster for 2.8 points less recall.
+- Brute force has about 10 ms of headroom at p95 on one core, and would miss the goal at around 600k questions.
+- HNSW is about 25× faster for 2.0 points less recall.
 - Raw outputs: `results/member1/end_to_end/`.
 
 ### 10.3 Experiments
@@ -822,13 +834,13 @@ The full answers, with method, tables and interpretation, are in [`QUESTIONS.md`
 
 | Question | Short answer |
 |---|---|
-| Q1 Word shuffle | BoW drops 0; RNN 2.5 pp; Transformer 4.7 pp; GRU 7.5 pp; LSTM 9.6 pp. The best models rely most on word order. |
+| Q1 Word shuffle | BoW drops 0; RNN 2.0 pp; Transformer 6.3 pp; GRU 8.4 pp; LSTM 11.2 pp. The best models rely most on word order. |
 | Q2 Metrics | On unit vectors, cosine, dot and Euclidean give the same top-10 lists. On raw vectors only cosine is unchanged; dot and Euclidean diverge depending on how much vector lengths vary. |
-| Q3 Length | The Transformer is separated at every length. The recurrent models separate only past 16 tokens, where GRU leads. |
-| Q4 Pooling | Mean pooling beats last state everywhere; the gap grows from 15 pp (short) to 33 pp (17+ tokens). |
-| Q5 Scaling | Over 3 seeds, per 10× data: Flat search latency grows about 10× (31.7 ± 2.5 ms p50 at 500k). HNSW search latency grows about 1.7× (0.46 ms at 500k), but its build time grows about 35× (163 s) and it uses 26 % more memory. |
+| Q3 Length | The Transformer is separated at every length. The LSTM separates from GRU and RNN at 9–16 tokens; past 16 tokens the gated models pull away from the RNN, and the GRU–LSTM order varies by seed. |
+| Q4 Pooling | Mean pooling beats last state everywhere; the gap grows from 12 pp (short) to 35 pp (17+ tokens). Max pooling scores 0.797 but is mostly untrained (best epoch 0 for 2 of 3 seeds). |
+| Q5 Scaling | Over 3 seeds, per 10× data: Flat search latency grows about 10× (28.3 ± 0.1 ms p50 at 500k). HNSW search latency grows about 1.6× (0.35 ms at 500k), but its build time grows about 36× (143 s) and it uses 26 % more memory. |
 | Q6 Incompatible spaces | GRU queries on a Transformer index give Recall@10 = 0.000. Same dimension, no error, meaningless results. |
-| Q7 Approximate index | Yes. LSTM wins under HNSW at every efSearch, and its lead grows to 11 pp at efSearch 8. Under IVF it ties with GRU. LSH flips the ranking only because it degenerates into brute force on clustered encoders (up to 99,998 of 100,000 candidates). |
+| Q7 Approximate index | Yes. LSTM wins under HNSW at every efSearch, and its lead grows to 12 pp at efSearch 8. Under IVF it stays about 2 pp ahead of the GRU. LSH flips the ranking only because it degenerates into brute force on clustered encoders (up to 99,999 of 100,000 candidates). |
 
 Plots and CSVs: see [`results/README.md`](../results/README.md).
 - `results/member1/e1_word_shuffle/`, `e3_length_buckets/`, `e4_pooling/`.

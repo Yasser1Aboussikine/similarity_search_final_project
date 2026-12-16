@@ -104,7 +104,7 @@ vecs = enc.encode(["How do I learn Python?"])   # (1, 256) raw float32, unnormal
 Done:
 - Data preparation; all 15 split checks pass (`data/processed/split_manifest.json`).
 - Vocabulary and GloVe table.
-- 18 runs: 6 variants x seeds 42/43/44, every one `complete` (BoW `deterministic`).
+- 21 runs: 7 variants x seeds 42/43/44, every one `complete` (BoW `deterministic`).
 - 100k exports for all 18 runs; all pass `validate-export`.
 - E1, E3 and E4 on the test split.
 
@@ -125,25 +125,27 @@ Open:
 | Queries | 1,000 validation + 1,000 test, 3,660 relevance targets |
 | Positives per query | mean 1.88, max 32 (39 queries have more than 10, so recall cannot reach 1 for them) |
 | Train pairs in the 100k dev subset | 87,339 (51,440 positive / 35,899 negative) |
-| Vocabulary | 29,474 entries (29,472 GloVe words + PAD/UNK); 6,345 train token types map to UNK |
-| UNK rate | train 2.55%, validation 2.82%, test 2.85% |
-| Truncated questions (>64 tokens) | 457 of 537,178; 0 of the test queries |
+| Vocabulary | 29,644 entries (29,642 GloVe words + PAD/UNK); 5,124 train token types map to UNK |
+| UNK rate | train 1.80%, validation 2.07%, test 2.07% (contractions split GloVe-style; 2.55 / 2.82 / 2.85% before) |
+| Truncated questions (>64 tokens) | 513 of 537,178; 0 of the test queries |
 
 ### Encoders: semantic Recall@10, exact cosine, 100k corpus, mean ± sample std over 3 seeds
 
 | Variant | Trainable params | Validation R@10 | Test R@10 | Best epoch | Mean train time |
 |---|---:|---:|---:|---|---:|
-| bow | 0 | 0.7534 (deterministic) | 0.7594 | n/a | 0 s |
-| rnn | 142,848 | 0.7551 ± 0.0108 | 0.7764 ± 0.0092 | 1, 2, 1 | 63 s |
-| lstm | 571,392 | **0.7886 ± 0.0030** | **0.8007 ± 0.0098** | 4, 3, 2 | 100 s |
-| gru | 428,544 | 0.7792 ± 0.0021 | 0.7892 ± 0.0156 | 1, 3, 1 | 76 s |
-| transformer | 1,131,264 | 0.6066 ± 0.0159 | 0.6326 ± 0.0103 | 2, 1, 1 | 125 s |
-| lstm_last | 571,392 | 0.5890 ± 0.0114 | 0.6040 ± 0.0117 | 1, 2, 1 | 75 s |
+| bow | 0 | 0.7523 (deterministic) | 0.7618 | n/a | 0 s |
+| rnn | 142,848 | 0.7586 ± 0.0068 | 0.7798 ± 0.0063 | 1, 1, 1 | 60 s |
+| lstm | 571,392 | **0.7904 ± 0.0061** | **0.8117 ± 0.0096** | 3, 3, 4 | 111 s |
+| gru | 428,544 | 0.7739 ± 0.0047 | 0.7928 ± 0.0051 | 1, 2, 2 | 75 s |
+| transformer | 1,131,264 | 0.6160 ± 0.0032 | 0.6384 ± 0.0099 | 1, 1, 2 | 117 s |
+| lstm_last | 571,392 | 0.6057 ± 0.0086 | 0.6296 ± 0.0032 | 1, 2, 3 | 86 s |
+| lstm_max | 571,392 | 0.7863 ± 0.0104 | 0.7970 ± 0.0080 | 0, 1, 0 | 50 s |
 
-All models also hold the frozen GloVe table (8,842,200 parameters).
+All models also hold the frozen GloVe table (8,893,200 parameters).
 
 Observations:
 - Every neural run stopped by patience within 1–4 epochs, well inside the 40-minute cap.
+- `lstm_max` is the exception: for seeds 42 and 44 its best validation score is the *untrained* network (epoch 0, before any update), and training lowered it every epoch. Its scores measure max pooling over random recurrent features, not a learned improvement.
 - Training loss kept falling while validation recall peaked early. The raw-Euclidean margin loss is not aligned with cosine retrieval, which the spec flags as a known limitation of the fixed baseline.
 - Hyperparameters are frozen; nothing was tuned on test data.
 
@@ -155,8 +157,10 @@ Observations:
 | CPU | 1.35 / 2.11 ms | 6.60 / 9.18 ms | 7.99 / 11.06 ms |
 
 Full system at 500k, measured with `python -m src.cli query --benchmark 1000`:
-- LSTM on CPU + HNSW: **1.85 / 2.73 ms** p50/p95, Recall@10 0.702;
-- LSTM on CPU + exact Flat: 38.0 / 44.7 ms, Recall@10 0.730.
+- LSTM on CPU + HNSW: **1.38 / 1.93 ms** p50/p95, Recall@10 0.705;
+- LSTM on CPU + exact Flat: 34.2 / 40.5 ms, Recall@10 0.725.
+
+(The 100k device table above was measured before contractions were split; the tokenizer change does not affect timing.)
 
 See report §10.2b.
 
@@ -164,37 +168,37 @@ See report §10.2b.
 
 | Variant | Original | Shuffled | Drop (pp) |
 |---|---:|---:|---:|
-| bow | 0.7594 | 0.7594 | 0.00 (order-invariant, as expected) |
-| rnn | 0.7764 | 0.7514 | 2.50 ± 0.66 |
-| lstm | 0.8007 | 0.7051 | 9.56 ± 1.98 |
-| gru | 0.7892 | 0.7146 | 7.46 ± 1.99 |
-| transformer | 0.6326 | 0.5853 | 4.73 ± 1.74 |
+| bow | 0.7618 | 0.7618 | 0.00 (order-invariant, as expected) |
+| rnn | 0.7798 | 0.7601 | 1.98 ± 0.36 |
+| lstm | 0.8117 | 0.6995 | 11.22 ± 2.32 |
+| gru | 0.7928 | 0.7084 | 8.44 ± 0.85 |
+| transformer | 0.6384 | 0.5754 | 6.31 ± 0.56 |
 
 One test query has a permutation that leaves its tokens unchanged.
 
-### E3: recall by original query length (test; bucket sizes 314 / 583 / 103 / 0)
+### E3: recall by original query length (test; bucket sizes 303 / 592 / 105 / 0)
 
 | Variant | 1–8 | 9–16 | 17–32 | 33+ |
 |---|---:|---:|---:|---|
-| rnn | 0.832 | 0.766 | 0.664 | NA |
-| lstm | 0.849 | 0.792 | 0.705 | NA |
-| gru | 0.837 | 0.769 | **0.760** | NA |
-| transformer | 0.669 | 0.630 | 0.538 | NA |
-| bow | 0.814 | 0.740 | 0.701 | NA |
+| rnn | 0.831 | 0.770 | 0.686 | NA |
+| lstm | **0.843** | **0.807** | 0.746 | NA |
+| gru | 0.837 | 0.775 | **0.767** | NA |
+| transformer | 0.684 | 0.635 | 0.530 | NA |
+| bow | 0.826 | 0.738 | 0.710 | NA |
 
-- No test query is longer than 31 tokens, so the 33+ bucket is empty and is reported as NA.
-- The 17–32 bucket has only 103 queries, so differences there are noisy. GRU's std there is ±0.034.
+- No test query is longer than 32 tokens, so the 33+ bucket is empty and is reported as NA.
+- The 17–32 bucket has only 105 queries, so differences there are noisy. GRU's std there is ±0.029, the LSTM's ±0.051.
 
-### E4: LSTM mean vs last-state pooling (test, paired differences mean − last)
+### E4: LSTM mean vs last-state vs max pooling (test, paired differences mean − last)
 
-| Bucket | Mean pooling | Last state | Difference (pp) |
-|---|---:|---:|---:|
-| 1–8 | 0.849 | 0.696 | 15.3 ± 2.2 |
-| 9–16 | 0.792 | 0.595 | 19.7 ± 1.3 |
-| long (≥17) | 0.705 | 0.375 | 33.0 ± 5.1 |
-| all | 0.801 | 0.604 | 19.7 ± 0.6 |
+| Bucket | Mean pooling | Last state | Max pooling | Mean − last (pp) |
+|---|---:|---:|---:|---:|
+| 1–8 | 0.843 | 0.722 | 0.815 | 12.2 ± 1.8 |
+| 9–16 | 0.807 | 0.624 | 0.789 | 18.3 ± 0.8 |
+| long (≥17) | 0.746 | 0.393 | 0.791 | 35.4 ± 10.0 |
+| all | 0.812 | 0.630 | 0.797 | 18.2 ± 0.6 |
 
-Mean pooling wins in every bucket, and the gap grows with length.
+Mean pooling beats the last state in every bucket and every seed, and the gap grows with length. Max pooling is close to mean overall (−1.5 pp, not significant) but is mostly an untrained network (see above).
 
 Outputs:
 - `results/member1/e1_word_shuffle/`, `e3_length_buckets/` and `e4_pooling/`: `seed_level.csv`, `summary.csv` and PNG plots.
