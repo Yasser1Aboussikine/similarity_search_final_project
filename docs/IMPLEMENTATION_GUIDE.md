@@ -208,25 +208,52 @@ splits (86,519 of them, all "not duplicate") are simply not used for training.
 
 #### Step 3: choose the queries (`select_queries`)
 
-1,000 queries are chosen from the validation split and 1,000 from the test split. A question is **eligible**
-if it is in that split and has **at least one direct duplicate**, so there is something to find.
+**Goal.** Pick 1,000 validation and 1,000 test questions to search *with* (queries), and record each one's
+correct answers (targets). Two facts constrain the choice:
+1. **A query is removed from the corpus.** Otherwise it would find itself at rank 1, a free point that means nothing.
+2. **A query's answers must stay in the corpus.** Otherwise the system cannot possibly find them, and the
+   query would score 0 through no fault of the model.
 
-The eligible questions are shuffled with a seed and taken one by one. For each candidate:
+**The rules, each with its reason:**
 
-| Situation | Decision | Why |
-|---|---|---|
-| It's already the answer of a chosen query | skip | a question can't be both a query and an answer |
-| One of its duplicates is already a chosen query | skip | same reason, from the other side |
-| Otherwise | **accept** it as a query, and **reserve** all its direct duplicates as its targets | — |
+| Rule | Reason |
+|---|---|
+| **1.** A query must be in the right split (validation or test) and have **at least one labelled duplicate** | recall = found / number of answers; with 0 answers there is nothing to test (0/0) |
+| **2.** When a question is chosen as a query, its direct duplicates are **reserved** as its answers | they are guaranteed to stay in the corpus |
+| **3.** A reserved question is **skipped** as a candidate | if an answer also became a query, it would leave the corpus (fact 1), and the first query could never find it (fact 2) |
 
-**Real example** (validation query 536, a group of 4):
+The code also skips a candidate *whose duplicate is already a query*. Since duplicates work both ways,
+rule 3 already catches this case; it is a second safety net for the same principle: **a question is
+either a query or an answer, never both.**
+
+**Worked example.** Lines mean "labelled duplicate":
 ```
-QUERY  536    "How much time does it take to learn Android app development from scratch?"
-target 535    "How many months does it take to gain knowledge in developing Android apps from scratch?"
+ A ── B ── C        D ── E        F
+```
+F has no duplicate, so it is never a candidate (rule 1). After the seeded shuffle the candidates are
+visited in the order B, A, D, E, C:
+
+| Visit | Already reserved? | Decision | Reserved afterwards |
+|---|---|---|---|
+| **B** | no | ✅ **query**; its duplicates A and C become its answers | A, C |
+| **A** | yes (B's answer) | ❌ skip: as a query it would leave the corpus, and B could never find it | A, C |
+| **D** | no | ✅ **query**; its answer is E | A, C, E |
+| **E** | yes (D's answer) | ❌ skip | A, C, E |
+| **C** | yes (B's answer) | ❌ skip | A, C, E |
+
+Result: the queries are B and D (removed from the corpus), and the ground truth is `B → [A, C]`,
+`D → [E]` (all kept in the corpus). The program continues until it has 1,000 queries, separately in the
+validation and in the test split.
+
+**Real example** (validation query 536, from a group of 4 questions):
+```
+QUERY  536    "How much time does it take to learn Android app development from scratch?"   ← chosen (rule 1)
+target 535    "How many months does it take to gain knowledge in developing Android apps from scratch?"  ← reserved (rules 2, 3)
 target 36748  "How long does it take for a complete beginner to learn how to develop android apps?"
 target 67973  "How long does it take to learn how to develop an Android app?"
 ```
-`ground_truth.json` stores `"536": [535, 36748, 67973]`. If 2 of these 3 are in the top 10, recall for this query is 2/3.
+`ground_truth.json` stores `"536": [535, 36748, 67973]`. If the system's top 10 contains 2 of these 3,
+the recall for this query is 2/3.
 
 **More details:**
 - **Only direct duplicates count.** If a question X were only connected to 536 through another question,
