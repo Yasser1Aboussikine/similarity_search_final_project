@@ -322,7 +322,35 @@ the recall for this query is 2/3.
 
 The corpus is what we search *in*. **Queries are never in it**: a query would always find itself at rank 1.
 
-All non-query questions are placed into **one ordered list**, and the 10k / 100k / 500k corpora are its
+**In plain words: 10k / 100k / 500k are not a train/test split.** Two different things are easy to confuse:
+
+| | What it decides | Sizes |
+|---|---|---|
+| **The split** (steps 1–3) | the *role* of each question: training data, validation query, or test query | 80 / 10 / 10 % of the groups |
+| **The corpus size** (this step) | *how big the haystack is*: how many questions a query is compared against when we search | 10,000 / 100,000 / 500,000 |
+
+A test query is searched against one corpus, and the system returns the 10 closest questions from it.
+The three sizes are three nested versions of that haystack: the same answers each time, plus more and more
+*distractors* (filler questions that are not the answer to any query).
+
+**Why three sizes:**
+- **100k is the main development size.** The course brief says to develop on 100k, and all encoder comparisons (Q1–Q4, Q6, Q7, the main results table) use it.
+- **10k → 100k → 500k is the scaling experiment (Q5): what does 10× more data cost?**
+  - Brute force compares the query with *every* item, so it gets about 10× slower per step: 0.7 → 7 → 32 ms.
+  - HNSW barely slows down (about 0.5 ms at 500k), but takes longer to build (163 s at 500k).
+  - Recall drops as the corpus grows (0.886 → 0.801 → 0.717), *even with exact search*. The answers are identical at every size; there are simply more look-alike distractors competing for the 10 places.
+- **500k is the "done when" test:** the best configuration must answer in under 50 ms at 500k. Ours takes 1.85 ms end to end.
+
+**Example.**
+- Test query: *"Is Volkswagen a good reliable car?"*. Its labelled duplicate is one of the 3,660 targets, so it sits in the first positions of the list and is in all three corpora.
+- At **10k**, it competes with about 10,000 other questions, few of them about cars: easy to rank in the top 10.
+- At **500k**, hundreds of similar car questions ("Is Audi reliable?", "Which car brand is most reliable?"…) compete for the same 10 places: harder.
+
+**Link to the 1,000-queries choice.** Every answer must fit inside the *smallest* corpus (10k). The 1,000 + 1,000
+queries need 3,660 answers, which fits. Using every eligible query (about 6,700 per split) would need 16,885
+answers, more than the whole 10k corpus (see "Why 1,000 queries per split" in step 3).
+
+**How the corpus is built.** All non-query questions are placed into **one ordered list**, and the 10k / 100k / 500k corpora are its
 first 10,000 / 100,000 / 500,000 entries:
 
 ```
