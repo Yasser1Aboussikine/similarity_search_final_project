@@ -85,7 +85,11 @@ foreach ($s in 42, 43, 44) { & $py -m src.cli export --config configs/lstm.yaml 
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000 --override search.index=flat
 
-# 7. Member 2's runners (same numbers via the search package; E7 is the recall-vs-latency plot, ~3-4 h)
+# 7. Report figures and the 4-page PDF (needs `pip install markdown` and Chrome or Edge)
+& $py -m experiments.report_figures
+& $py docs/build_report_pdf.py
+
+# 8. Member 2's runners (same numbers via the search package; E7 is the recall-vs-latency plot, ~3-4 h)
 foreach ($v in "bow","rnn","lstm","gru","transformer","lstm_last","lstm_max") { & $py -m search.experiments e2 --config configs/$v.yaml --seeds 42 43 44 --out-dir results/search/e2/$v }
 & $py -m search.experiments e5 --config configs/lstm.yaml --seeds 42 43 44 --out-dir results/search/e5
 & $py -m search.experiments e6 --config configs/base.yaml --corpus-encoder transformer --query-encoder gru --seeds 42 43 44 --out-dir results/search/e6
@@ -100,13 +104,14 @@ foreach ($v in "bow","rnn","lstm","gru","transformer","lstm_last","lstm_max") { 
 | Recall@10 per encoder (validation / test, mean ± std) | 2 | `checkpoints/<variant>/seed_<s>/run_meta.json`, `results/member1/run_all_log.json` |
 | 95 % CIs, paired encoder comparisons | 5 | `results/member1/significance/` |
 | Q1 word shuffle | 2 (E1) | `results/member1/e1_word_shuffle/` |
-| Q2 cosine / dot / Euclidean | 4 (or 7: E2) | `results/member1/questions/q2_*.csv`, `results/search/e2/` |
+| Q2 cosine / dot / Euclidean | 4 (or 8: E2) | `results/member1/questions/q2_*.csv`, `results/search/e2/` |
 | Q3 length buckets | 2 (E3) | `results/member1/e3_length_buckets/` |
 | Q4 mean / last / max pooling | 2 (E4) | `results/member1/e4_pooling/` |
-| Q5 10k → 500k scaling | 4 (or 7: E5) | `results/member1/questions/q5_*.csv`, `results/search/e5/` |
-| Q6 Transformer index + GRU queries | 4 (or 7: E6) | `results/member1/questions/q6_*.csv`, `results/search/e6/` |
-| Q7 approximate index, recall vs latency | 4 (or 7: E7) | `results/member1/questions/q7_*.csv`, `results/search/e7/` |
+| Q5 10k → 500k scaling | 4 (or 8: E5) | `results/member1/questions/q5_*.csv`, `results/search/e5/` |
+| Q6 Transformer index + GRU queries | 4 (or 8: E6) | `results/member1/questions/q6_*.csv`, `results/search/e6/` |
+| Q7 approximate index, recall vs latency | 4 (or 8: E7) | `results/member1/questions/q7_*.csv`, `results/search/e7/` |
 | End-to-end latency at 500k (< 50 ms) | 6 | `results/member1/end_to_end/` |
+| Figures 1–2 and `docs/REPORT.pdf` | 7 | `docs/figures/`, `docs/REPORT.pdf` |
 
 **Reproducibility:**
 - Splits and subsets are byte-identical across machines; SHA-256 fingerprints are in the manifest.
