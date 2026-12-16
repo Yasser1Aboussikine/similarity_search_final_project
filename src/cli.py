@@ -134,15 +134,20 @@ def cmd_train(args) -> int:
 
 
 def cmd_evaluate(args) -> int:
-    s = evaluate_run(_cfg(args), args.root, args.device, args.split, args.corpus_size, args.latency)
+    from src.training.trainer import resolve_device
+
+    device = str(resolve_device(args.device))
+    s = evaluate_run(_cfg(args), args.root, device, args.split, args.corpus_size, args.latency)
     print(json.dumps({k: s[k] for k in s if k not in ("parameter_counts",)}, indent=2, default=str))
     return 0
 
 
 def cmd_export(args) -> int:
     from src.export import export_variant
+    from src.training.trainer import resolve_device
 
-    meta = export_variant(_cfg(args), args.root, device=args.device, corpus_size=args.corpus_size, replace=args.replace, progress=True)
+    device = str(resolve_device(args.device))
+    meta = export_variant(_cfg(args), args.root, device=device, corpus_size=args.corpus_size, replace=args.replace, progress=True)
     print(json.dumps({k: meta[k] for k in ("encoder", "seed", "corpus_size", "query_count", "dimension", "checkpoint_id", "spot_check_max_abs_error")}, indent=2))
     return 0
 

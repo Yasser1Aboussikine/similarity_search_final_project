@@ -40,8 +40,8 @@ ENV/
 Thumbs.db
 
 # Member 1: raw/processed data, checkpoints (large, regenerable)
-data/
-checkpoints/
+/data/
+/checkpoints/
 *.jsonl
 !results/README.md
 project_description.pdf

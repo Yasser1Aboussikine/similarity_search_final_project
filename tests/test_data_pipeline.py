@@ -114,8 +114,14 @@ def test_split_reproducible_and_infeasible(smoke_env, tmp_path):
 
 
 def test_tokenizer_contract():
-    assert tokenize("Don't   STOP?! Café") == ["don't", "stop", "?", "!", "café"]
-    assert tokenize("o’neill 3.5 snake_case") == ["o’neill", "3", ".", "5", "snake_case"]
+    assert tokenize("Don't   STOP?! Café") == ["do", "n't", "stop", "?", "!", "café"]
+    assert tokenize("o’neill 3.5 snake_case") == ["o'neill", "3", ".", "5", "snake_case"]
+    # GloVe-style clitics: GloVe has "n't", "'s", "ca", ... but not "can't" or "what's"
+    assert tokenize("What's India’s GDP? I'm sure we can't.") == [
+        "what", "'s", "india", "'s", "gdp", "?", "i", "'m", "sure", "we", "ca", "n't", "."]
+    assert tokenize("you're they've we'll i'd won't") == [
+        "you", "'re", "they", "'ve", "we", "'ll", "i", "'d", "wo", "n't"]
+    assert tokenize("rock'n'roll students' its") == ["rock'n'roll", "students", "'", "its"]
     tok = Tokenizer(["<PAD>", "<UNK>", "what", "?"], max_length=3)
     ids, n = tok.encode("What what unknownword ? ?")
     assert ids == [2, 2, UNK_ID] and n == 5                                              # truncation + UNK
