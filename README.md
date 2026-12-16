@@ -156,7 +156,7 @@ foreach ($s in 42, 43, 44) { & $py -m src.cli export --config configs/lstm.yaml 
 & $py -m experiments.report_figures
 & $py docs/build_report_pdf.py
 
-# 8. Member 2's runners (same numbers via the search package; E7 is the recall-vs-latency plot, ~3-4 h)
+# 8. Member 2's runners (same numbers via the search package; E7 is the recall-vs-latency plot, about 7 h on our machine)
 foreach ($v in "bow","rnn","lstm","gru","transformer","lstm_last","lstm_max") { & $py -m search.experiments e2 --config configs/$v.yaml --seeds 42 43 44 --out-dir results/search/e2/$v }
 & $py -m search.experiments e5 --config configs/lstm.yaml --seeds 42 43 44 --out-dir results/search/e5
 & $py -m search.experiments e6 --config configs/base.yaml --corpus-encoder transformer --query-encoder gru --seeds 42 43 44 --out-dir results/search/e6
