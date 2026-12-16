@@ -294,6 +294,18 @@ target 67973  "How long does it take to learn how to develop an Android app?"
 `ground_truth.json` stores `"536": [535, 36748, 67973]`. If the system's top 10 contains 2 of these 3,
 the recall for this query is 2/3.
 
+**Why 1,000 queries per split, and not the whole validation/test data?**
+- **The spec requires it:** `README.md` §4.3 says "exactly 1,000 validation and 1,000 test queries".
+- **Most held-out questions cannot be queries.** Of 53,717 test questions, only 15,181 have a labelled duplicate. Because of rule 3, at most **6,687** of those can be queries; the rest must be answers. The same holds for validation (at most 6,671).
+- **All answers must fit in the 10k corpus.**
+  - 2,000 queries need 3,660 targets, leaving 6,340 distractors in the 10k.
+  - Using the maximum (13,358 queries) would need 16,885 targets, more than the whole 10k corpus.
+  - Already at about 5,000 queries, the 10k would be almost all answers and the benchmark would be meaningless. The code stops if the targets exceed the smallest corpus.
+- **1,000 queries are precise enough.**
+  - The standard error of LSTM test recall over 1,000 queries is ±0.011, the same size as the seed-to-seed spread (±0.010).
+  - All models use the same queries, so comparisons between them are tighter than that.
+- **Cost:** latency is timed one query at a time, 3 times, for every index setting. 6.7× more queries would turn the E7 sweep from hours into about a day.
+
 #### Step 4: ground truth (what counts as a correct answer)
 
 - **Relevance is defined by direct duplicate edges only**, with no transitive closure.
