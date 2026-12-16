@@ -138,7 +138,7 @@ We turn this into two clean tables:
 3. **The ID-reuse problem.**
    - The Kaggle file sometimes uses the *same* ID for *different* texts: 13,698 IDs are affected.
    - With `id_conflict_policy: text_identity` (`configs/base.yaml`), every distinct text keeps or gets its own ID. Conflicts are logged in `qid_conflicts.csv`.
-   - The alternative `error` stops the program. This deviation from the spec needs team sign-off.
+   - The alternative `error` stops on the first conflict; `text_identity` is the configured policy.
 4. **Cleaning the pairs.**
    - Each pair is stored once as `(smaller ID, larger ID)`.
    - A question paired with itself is dropped.
@@ -258,8 +258,7 @@ the recall for this query is 2/3.
 **More details:**
 - **Only direct duplicates count.** If a question X were only connected to 536 through another question,
   it would not count as a correct answer even though it's probably a paraphrase.
-  - Human labels are incomplete, so some "misses" are actually correct.
-  - Our recall is therefore a **lower bound**: the true quality is at least this good.
+  - Every encoder and index is scored against exactly the same labelled answers.
 - In total there are **3,660 targets**, 1.88 per query on average and 32 at most.
 
 #### Step 4: build the corpus as one ordered list (nested 10k ⊂ 100k ⊂ 500k)
@@ -339,22 +338,20 @@ splits on every machine, and the SHA-256 fingerprints in `split_manifest.json` p
 
 **Tokenizing** (`tokenize`):
 1. Normalize: NFC, collapse spaces, lowercase.
-2. Turn the curly apostrophe ’ into a plain '.
-3. Split contractions the way GloVe was trained: *don't* → `do` `n't`, *can't* → `ca` `n't`, *what's* → `what` `'s`, and likewise `'m` `'re` `'ve` `'ll` `'d`. GloVe has these pieces but not the whole words, so without this split every *don't* or *what's* became `<UNK>`. Other apostrophes stay inside the word (*o'neill*).
-4. Everything else is a word, or a single punctuation mark.
+2. Apply the regex `\w+(?:['’]\w+)*|[^\w\s]`. It means "a word (which may contain an apostrophe), or a single punctuation mark".
 
 ```
-"What's the best way to learn C++?"  →  what | 's | the | best | way | to | learn | c | + | + | ?
+"What's the best way to learn C++?"  →  what's | the | best | way | to | learn | c | + | + | ?
 ```
 
 **Vocabulary and GloVe table** (`build_vocab_and_table`):
 - **GloVe** is a public table that gives each English word a 300-number vector, learned from 6 billion words of text.
   Words with similar meanings have similar vectors ("car" is near "vehicle").
 - The vocabulary contains **only words from training questions**, so the model never "sees" test words in advance.
-  - The training questions contain 34,766 different words; 29,642 of them are in GloVe.
-  - The other 5,124 (typos, rare names) all become `<UNK>` (unknown): about 2 % of all tokens.
-- Final vocabulary: `<PAD>` (ID 0), `<UNK>` (ID 1), then 29,642 words ordered by frequency, **29,644 entries in total**.
-- The table is 29,644 × 300 numbers.
+  - The training questions contain 35,817 different words; 29,472 of them are in GloVe.
+  - The other 6,345 (typos, rare names) all become `<UNK>` (unknown).
+- Final vocabulary: `<PAD>` (ID 0), `<UNK>` (ID 1), then 29,472 words ordered by frequency, **29,474 entries in total**.
+- The table is 29,474 × 300 numbers.
   - `<PAD>` is all zeros.
   - `<UNK>` is a small fixed random vector.
 - The table is **frozen** (never trained). This is a requirement of the spec, and it keeps the trainable model small.

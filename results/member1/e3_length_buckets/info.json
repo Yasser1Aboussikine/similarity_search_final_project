@@ -1,12 +1,12 @@
 {
   "bucket_counts": {
-    "1-8": 303,
-    "9-16": 592,
-    "17-32": 105,
+    "1-8": 314,
+    "9-16": 583,
+    "17-32": 103,
     "33+": 0
   },
   "truncated_queries": 0,
-  "max_original_length": 32,
+  "max_original_length": 31,
   "seeds": [
     42,
     43,

@@ -2,190 +2,190 @@
   {
     "variant": "bow",
     "seed": 42,
-    "started": "2026-12-16 08:21:14",
+    "started": "2026-12-16 08:05:59",
     "status": "deterministic",
-    "val_recall": 0.7523425410459853,
+    "val_recall": 0.753438505958266,
     "train_seconds": 0.0,
-    "export": "ok"
+    "export": "skipped: artifacts\\embeddings\\bow\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "bow",
     "seed": 43,
-    "started": "2026-12-16 08:21:20",
+    "started": "2026-12-16 08:05:59",
     "status": "deterministic",
-    "val_recall": 0.7523425410459853,
+    "val_recall": 0.753438505958266,
     "train_seconds": 0.0,
-    "export": "ok"
+    "export": "skipped: artifacts\\embeddings\\bow\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "bow",
     "seed": 44,
-    "started": "2026-12-16 08:21:23",
+    "started": "2026-12-16 08:05:59",
     "status": "deterministic",
-    "val_recall": 0.7523425410459853,
+    "val_recall": 0.753438505958266,
     "train_seconds": 0.0,
-    "export": "ok"
+    "export": "skipped: artifacts\\embeddings\\bow\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "rnn",
     "seed": 42,
-    "started": "2026-12-16 08:21:26",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7559997877612584,
-    "train_seconds": 60.10899999999674,
-    "export": "ok"
+    "val_recall": 0.7571914449490997,
+    "train_seconds": 63.35899999999674,
+    "export": "skipped: artifacts\\embeddings\\rnn\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "rnn",
     "seed": 43,
-    "started": "2026-12-16 08:22:32",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7535391631510904,
-    "train_seconds": 60.42199999996228,
-    "export": "ok"
+    "val_recall": 0.7434403353406139,
+    "train_seconds": 71.14100000000326,
+    "export": "skipped: artifacts\\embeddings\\rnn\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "rnn",
     "seed": 44,
-    "started": "2026-12-16 08:23:36",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.76640817117523,
-    "train_seconds": 59.56200000003446,
-    "export": "ok"
+    "val_recall": 0.7647874950977814,
+    "train_seconds": 55.59400000004098,
+    "export": "skipped: artifacts\\embeddings\\rnn\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm",
     "seed": 42,
-    "started": "2026-12-16 08:24:40",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7974039672642459,
-    "train_seconds": 104.25,
-    "export": "ok"
+    "val_recall": 0.7902869669107981,
+    "train_seconds": 115.21899999998277,
+    "export": "skipped: artifacts\\embeddings\\lstm\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm",
     "seed": 43,
-    "started": "2026-12-16 08:26:28",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7864793854571641,
-    "train_seconds": 105.48399999999674,
-    "export": "ok"
+    "val_recall": 0.7851865854518719,
+    "train_seconds": 99.96899999998277,
+    "export": "skipped: artifacts\\embeddings\\lstm\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm",
     "seed": 44,
-    "started": "2026-12-16 08:28:17",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7873137275624272,
-    "train_seconds": 123.51600000000326,
-    "export": "ok"
+    "val_recall": 0.7904233496663295,
+    "train_seconds": 84.14100000000326,
+    "export": "skipped: artifacts\\embeddings\\lstm\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "gru",
     "seed": 42,
-    "started": "2026-12-16 08:30:25",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7782236311675941,
-    "train_seconds": 61.32799999997951,
-    "export": "ok"
+    "val_recall": 0.7806887956814427,
+    "train_seconds": 58.95400000002701,
+    "export": "skipped: artifacts\\embeddings\\gru\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "gru",
     "seed": 43,
-    "started": "2026-12-16 08:31:30",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7689538796772543,
-    "train_seconds": 83.09399999998277,
-    "export": "ok"
+    "val_recall": 0.7799951500735246,
+    "train_seconds": 96.73499999998603,
+    "export": "skipped: artifacts\\embeddings\\gru\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "gru",
     "seed": 44,
-    "started": "2026-12-16 08:32:57",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7745130029945974,
-    "train_seconds": 81.67200000002049,
-    "export": "ok"
+    "val_recall": 0.776818879573299,
+    "train_seconds": 72.93800000002375,
+    "export": "skipped: artifacts\\embeddings\\gru\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "transformer",
     "seed": 42,
-    "started": "2026-12-16 08:34:22",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.6123230123574397,
-    "train_seconds": 106.85899999999674,
-    "export": "ok"
+    "val_recall": 0.5882924745782253,
+    "train_seconds": 151.1720000000205,
+    "export": "skipped: artifacts\\embeddings\\transformer\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "transformer",
     "seed": 43,
-    "started": "2026-12-16 08:36:14",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.6182526365026443,
-    "train_seconds": 105.875,
-    "export": "ok"
+    "val_recall": 0.6144934279068025,
+    "train_seconds": 109.17200000002049,
+    "export": "skipped: artifacts\\embeddings\\transformer\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "transformer",
     "seed": 44,
-    "started": "2026-12-16 08:38:04",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.6174687116641528,
-    "train_seconds": 139.625,
-    "export": "ok"
+    "val_recall": 0.6169772105723653,
+    "train_seconds": 113.82800000003772,
+    "export": "skipped: artifacts\\embeddings\\transformer\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm_last",
     "seed": 42,
-    "started": "2026-12-16 08:40:29",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.6123125062845651,
-    "train_seconds": 63.53100000001723,
-    "export": "ok"
+    "val_recall": 0.600074657117908,
+    "train_seconds": 67.68699999997625,
+    "export": "skipped: artifacts\\embeddings\\lstm_last\\seed_42 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm_last",
     "seed": 43,
-    "started": "2026-12-16 08:41:36",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.6089548774084533,
-    "train_seconds": 89.17200000002049,
-    "export": "ok"
+    "val_recall": 0.5895648208001149,
+    "train_seconds": 86.29700000002049,
+    "export": "skipped: artifacts\\embeddings\\lstm_last\\seed_43 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm_last",
     "seed": 44,
-    "started": "2026-12-16 08:43:10",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.5959585077134768,
-    "train_seconds": 106.54700000002049,
-    "export": "ok"
+    "val_recall": 0.5772323511077846,
+    "train_seconds": 71.17199999996228,
+    "export": "skipped: artifacts\\embeddings\\lstm_last\\seed_44 already exists; pass --replace to supersede it."
   },
   {
     "variant": "lstm_max",
     "seed": 42,
-    "started": "2026-12-16 08:45:00",
+    "started": "2026-12-16 08:05:59",
     "status": "complete",
-    "val_recall": 0.7801744734410756,
-    "train_seconds": 43.70299999997951,
+    "val_recall": 0.7792342102831809,
+    "train_seconds": 50.60999999998603,
     "export": "ok"
   },
   {
     "variant": "lstm_max",
     "seed": 43,
-    "started": "2026-12-16 08:45:48",
+    "started": "2026-12-16 08:06:57",
     "status": "complete",
-    "val_recall": 0.7804097785023714,
-    "train_seconds": 63.31300000002375,
+    "val_recall": 0.7817574239992894,
+    "train_seconds": 64.18800000002375,
     "export": "ok"
   },
   {
     "variant": "lstm_max",
     "seed": 44,
-    "started": "2026-12-16 08:46:55",
+    "started": "2026-12-16 08:08:05",
     "status": "complete",
-    "val_recall": 0.7983229978251882,
-    "train_seconds": 43.65600000001723,
+    "val_recall": 0.7963832108577696,
+    "train_seconds": 43.35999999998603,
     "export": "ok"
   }
 ]

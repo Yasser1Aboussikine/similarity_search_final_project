@@ -1,31 +1,45 @@
 {
   "variant": "lstm",
   "seed": 42,
-  "checkpoint_id": "sha256:a2141752b7172e0e480c22fb2b04810e4f09b1a03d1bc3556cf6abea6f3bd492",
+  "checkpoint_id": "sha256:dcac36884672e0aafa40fbf760d9040ce4f1a6a8abbec0f02aac1e56902d7d4d",
   "split": "test",
   "corpus_size": 100000,
   "n_queries": 1000,
-  "recall_at_10": 0.8219643641382772,
+  "recall_at_10": 0.801939883063796,
   "metric": "cosine",
   "normalization": "L2 copies (exact IndexFlatIP)",
   "faiss_threads": 1,
-  "encode_corpus_seconds": 2.2981033999822102,
-  "encode_queries_seconds": 0.023550899990368634,
-  "search_seconds": 0.7088546000304632,
+  "encode_corpus_seconds": 8.524592200003099,
+  "encode_queries_seconds": 0.10358370002359152,
+  "search_seconds": 0.972316499974113,
   "corpus_norm_stats": {
-    "mean": 0.8410050272941589,
-    "min": 0.33884918689727783,
-    "max": 5.705153942108154,
+    "mean": 0.8567867279052734,
+    "min": 0.34929904341697693,
+    "max": 4.340721130371094,
     "fraction_below_1e-3": 0.0
   },
-  "boundary_ties": 10,
-  "device": "cuda",
+  "boundary_ties": 6,
+  "device": "cpu",
   "run_status": "complete",
-  "train_seconds": 104.25,
+  "train_seconds": 115.21899999998277,
   "parameter_counts": {
-    "total_including_frozen_embeddings": 9464592,
+    "total_including_frozen_embeddings": 9413592,
     "total_excluding_frozen_embeddings": 571392,
     "trainable": 571392,
-    "frozen_embedding": 8893200
+    "frozen_embedding": 8842200
+  },
+  "latency": {
+    "encode_mean_ms": 1.4472630000000002,
+    "encode_p50_ms": 1.3495,
+    "encode_p95_ms": 2.10803,
+    "search_mean_ms": 7.040919,
+    "search_p50_ms": 6.59835,
+    "search_p95_ms": 9.178254999999998,
+    "end_to_end_mean_ms": 8.488182,
+    "end_to_end_p50_ms": 7.9855,
+    "end_to_end_p95_ms": 11.059694999999998,
+    "n": 200,
+    "device": "cpu",
+    "faiss_threads": 1
   }
 }

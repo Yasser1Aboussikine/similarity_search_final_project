@@ -1,20 +1,11 @@
 """Shared deterministic word-level tokenizer and vocabulary.
 
-Normalization: Unicode NFC, collapse whitespace, lowercase. Before splitting, the
-typographic apostrophe ’ is folded to ' (GloVe uses the ASCII one).
-
-Contractions and possessives are split the way GloVe 6B's own corpus was tokenized,
-because GloVe has the pieces but not the whole forms ("don't", "what's" and "i'm"
-are absent, while "do", "n't", "what", "'s" and "'m" are present):
-  "don't" -> ["do", "n't"], "can't" -> ["ca", "n't"], "won't" -> ["wo", "n't"],
-  "what's" -> ["what", "'s"], "india's" -> ["india", "'s"], "i'm" -> ["i", "'m"],
-  and likewise "'re", "'ve", "'ll", "'d".
-Other internal apostrophes keep the word whole ("o'neill", "rock'n'roll").
-The negation survives as its own token "n't", which has a GloVe vector.
-
-Remaining rules: a token is a run of word characters, or a single non-space,
-non-word character (punctuation is its own token, e.g. "?"). Digits and underscores
-are word characters, so "3.5" -> ["3", ".", "5"] and "snake_case" stays one token.
+Normalization: Unicode NFC, collapse whitespace, lowercase.
+Regex: `\\w+(?:['’]\\w+)*|[^\\w\\s]` (Unicode-aware). A token is either a run of word
+characters with optional internal apostrophes ("don't", "o’neill" stay whole), or a
+single non-space, non-word character (punctuation is kept as its own token, e.g.
+"?"). Digits and underscores are word characters, so "3.5" -> ["3", ".", "5"] and
+"snake_case" stays one token. Negations ("not", "don't") are preserved verbatim.
 Truncation keeps the first `max_length` tokens; full lengths are kept for E3.
 """
 
@@ -28,14 +19,7 @@ from typing import Iterable
 
 import numpy as np
 
-_CLITIC = r"(?:s|m|re|ve|ll|d)\b"
-TOKEN_PATTERN = (
-    r"\w+?(?=n't\b)"  # stem before a negation clitic: "do" in "don't", "ca" in "can't"
-    r"|n't\b"  # the negation clitic itself
-    rf"|'{_CLITIC}"  # 's 'm 're 've 'll 'd
-    rf"|\w+(?:'(?!{_CLITIC})\w+)*"  # word, keeping non-clitic apostrophes: "o'neill"
-    r"|[^\w\s]"  # any other single symbol
-)
+TOKEN_PATTERN = r"\w+(?:['’]\w+)*|[^\w\s]"
 _TOKEN_RE = re.compile(TOKEN_PATTERN)
 
 PAD_TOKEN = "<PAD>"
@@ -50,7 +34,7 @@ def normalize(text: str) -> str:
 
 def tokenize(text: str) -> list[str]:
     """Full (untruncated) token list for one text."""
-    return _TOKEN_RE.findall(normalize(text).replace("’", "'"))
+    return _TOKEN_RE.findall(normalize(text))
 
 
 class Tokenizer:
@@ -82,8 +66,7 @@ class Tokenizer:
     def params(self) -> dict:
         return {
             "pattern": TOKEN_PATTERN,
-            "normalization": "NFC + collapse whitespace + lowercase + fold ’ to '",
-            "contractions": "split GloVe-style: n't 's 'm 're 've 'll 'd",
+            "normalization": "NFC + collapse whitespace + lowercase",
             "max_length": self.max_length,
             "pad_token": PAD_TOKEN,
             "pad_id": PAD_ID,
