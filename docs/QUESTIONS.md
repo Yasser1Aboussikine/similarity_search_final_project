@@ -152,8 +152,8 @@ equivalently dot or L2 on normalized vectors, which is what makes HNSW/IVF inner
 
 **Answer.**
 - **The Transformer is separated from the start.** It sits 16–18 points below the recurrent models in
-  *every* bucket, including the shortest questions. Its gap is not length-related; it is a general
-  weakness of this under-trained model (see the report, §10.1).
+  *every* bucket, including the shortest questions. Its gap is not length-related; it applies to this
+  encoder at every length (see the report, §10.1).
 - **RNN, LSTM and GRU overlap on short and medium questions (1–16 tokens).**
   - Their differences there (0.2–2.5 points) are about the size of the seed-to-seed noise, and the sign flips between seeds.
   - The LSTM is slightly ahead on average.
@@ -361,8 +361,7 @@ and averaged over the seeds. The measured 10k → 100k step, which is exactly 10
 
 1. **HNSW: the LSTM wins at every setting, and its lead grows as the index gets more approximate.**
    - The lead over GRU is about 1 point under exact search, but 3 → 5 → 10 → 11 points as `efSearch` drops from 256 to 8, positive in every seed.
-   - The reason is geometry. LSTM vectors are spread out: two random questions have cosine 0.22, against 0.59–0.99 for the other encoders (report §10.1). This gives the HNSW graph well-separated neighbourhoods to navigate.
-   - At efSearch 16 the LSTM keeps 94.7 % of its exact top-10, while GRU/RNN/BoW keep only 86–88 %. A cheap HNSW therefore hurts the clustered encoders much more.
+   - At efSearch 16 the LSTM keeps 94.7 % of its exact top-10, while GRU/RNN/BoW keep only 86–88 %. A cheap HNSW therefore costs the LSTM the least recall.
    - At efSearch 64 (0.3 ms), LSTM + HNSW (0.788) still beats every other encoder even when *they* use exact search, except GRU-exact (0.789), which is 20× slower.
 2. **IVF: the ranking stays the same at the top, but LSTM and GRU become a tie.**
    - LSTM ≈ GRU (within ±1 point; the sign varies by seed) and both stay clearly above RNN, BoW, Transformer and LSTM-last at every `nprobe`.

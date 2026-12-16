@@ -1,6 +1,6 @@
 # Member 1: Representation Learning (implementation notes, commands, status)
 
-This implements the Member 1 specification in `docs/SPEC_MEMBER1.md`: data preparation, tokenizer,
+This covers the Member 1 part of the project: data preparation, tokenizer,
 GloVe vocabulary, five sentence encoders, Siamese training, exact semantic evaluation,
 embedding export for Member 2, and experiments E1/E3/E4. The Member 2 `search/` package
 never imports from `src/`.

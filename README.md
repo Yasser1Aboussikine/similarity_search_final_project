@@ -233,7 +233,7 @@ experiments/  E1 word shuffle, E3 length buckets, E4 pooling, search_questions.p
 search/       indexes (flat, hnsw, ivf, lsh), metrics, loader, benchmark, experiments (E2/E5/E6/E7, live-swap)
 tests/        Member 1 tests;  search/tests/: Member 2 tests
 results/      small CSV/JSON/PNG summaries (large per-query files stay local)
-docs/         REPORT.md (4 pages), PROJECT_REPORT.md, QUESTIONS.md, IMPLEMENTATION_GUIDE.md, member1.md, SPEC_MEMBER1.md
+docs/         REPORT.md (4 pages), PROJECT_REPORT.md, QUESTIONS.md, IMPLEMENTATION_GUIDE.md, member1.md
 ```
 
 Not in git (regenerable or third-party): `data/`, `artifacts/`, `checkpoints/`, `*.npy` and per-query results.

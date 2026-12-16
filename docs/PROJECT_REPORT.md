@@ -11,7 +11,6 @@ Companion documents:
 | [`IMPLEMENTATION_GUIDE.md`](IMPLEMENTATION_GUIDE.md) | A guided tour of the code, file by file and function by function |
 | [`QUESTIONS.md`](QUESTIONS.md) | Measured answers to the seven project questions |
 | [`member1.md`](member1.md) | Member 1 command reference |
-| [`SPEC_MEMBER1.md`](SPEC_MEMBER1.md) | Member 1 implementation specification (team-internal) |
 | [`../README.md`](../README.md) | **Reproduction guide**: setup and the command behind every number |
 | [`../search/README.md`](../search/README.md) | Member 2 code, commands, and the post-review fixes |
 | [`../results/README.md`](../results/README.md) | What each results folder contains and which command produced it |
@@ -297,7 +296,7 @@ the recall for this query is 2/3.
 
 **Why 1,000 queries per split, and not the whole validation/test data?**
 - **Where the number comes from.** The official project description does not fix a number; it requires
-  *the same test queries for every variant*. The 1,000 / 1,000 comes from the team specification (`docs/SPEC_MEMBER1.md` §4.3).
+  *the same test queries for every variant*. The 1,000 / 1,000 is the team's choice, for the reasons below.
   The official description does require the 10k → 500k scaling run, which is what makes the next two points binding.
 - **Most held-out questions cannot be queries.** Of 53,717 test questions, only 15,181 have a labelled duplicate. Because of rule 3, at most **6,687** of those can be queries; the rest must be answers. The same holds for validation (at most 6,671).
 - **All answers must fit in the 10k corpus.**

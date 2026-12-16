@@ -27,8 +27,7 @@ Read §1 and §2 first. Then go through §3–§9 with the named file open besid
 7. [Export: the contract between the two halves](#7-export-the-contract-between-the-two-halves-srcexportpy)
 8. [The search engine](#8-the-search-engine-search)
 9. [The experiments](#9-the-experiments)
-10. [Oral-exam questions](#10-oral-exam-questions)
-11. [Shortest path through the code](#11-shortest-path-through-the-code)
+10. [Shortest path through the code](#10-shortest-path-through-the-code)
 
 ---
 
@@ -692,33 +691,7 @@ All of them use `common.py: Evaluator`, which loads a checkpoint, encodes, and r
 
 ---
 
-## 10. Oral-exam questions
-
-1. **Why split by groups instead of by pairs?**
-   - Duplicates are transitive: A ≡ B and B ≡ C means A ≈ C.
-   - A random pair split would put paraphrases of test questions into training, and the model would answer from memory.
-2. **Why is the query never in the corpus?** It would always find itself at rank 1, which is a meaningless perfect score.
-3. **Why are the smaller corpora prefixes of the larger ones?** So all answers exist at every size, and growing the corpus only adds distractors. Recall changes then measure the encoder, not missing answers.
-4. **Why separate validation and test queries?** Validation is used to choose the epoch, which biases it slightly upward. Test is never used for a decision.
-5. **Why freeze GloVe?**
-   - The spec requires it.
-   - It keeps the trainable part small, so training is fast and stable on 87k pairs.
-   - The variants then differ only in how they combine words.
-6. **Why packed sequences?** So padding never changes the output, especially for `last` pooling.
-7. **Why a Siamese network with shared weights?** Both questions must be embedded the same way, or distances between them mean nothing.
-8. **Why does the contrastive loss have a margin?** Without it, the model could push all non-duplicates infinitely far apart. With it, pairs that are "far enough" (more than 1.0) stop contributing.
-9. **Why export raw vectors?** Normalization is a search decision. Raw vectors let us show that raw dot product fails (question 2).
-10. **Why do cosine, dot and Euclidean agree on normalized vectors?** ‖a − b‖² = 2 − 2·cos for vectors of length 1, so all three sort the same way.
-11. **Why `IndexIDMap2`?** FAISS returns row numbers; users need question IDs.
-12. **Why does HNSW lose a little recall as N grows?** The walk is greedy, so with more nodes it more often stops at a "local best". A larger `efSearch` explores more.
-13. **When is LSH slower than brute force?** When the embeddings sit in a narrow cone, almost all vectors share buckets. LSH then re-ranks almost everything, plus the hashing cost.
-14. **What happens with a corpus from one model and queries from another?** Nothing crashes, but recall is 0 with confident-looking scores (question 6). That's why the code checks `checkpoint_id`.
-15. **Why p95 rather than the average?** Users notice the slow queries, so the 50 ms goal is about the tail.
-16. **Why 3 seeds?** To tell real differences between encoders apart from training luck. We report mean ± std.
-
----
-
-## 11. Shortest path through the code
+## 10. Shortest path through the code
 
 1. `configs/base.yaml`: every setting, with comments.
 2. `src/data/split.py`: read the docstring, then `select_queries` (25 lines) and `_run_checks`.
