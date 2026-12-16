@@ -1,18 +1,25 @@
 # Semantic Similarity Search on Quora Question Pairs: Project Report
 
 **Course:** Big Data Analytics (FA26).
-**Report date:** 2026-12-15.
+**Report date:** 2026-12-16.
 **Measurement status:** every number below was measured on the real QQP data, unless a section says otherwise.
 
 Companion documents:
 
 | Document | Contents |
 |---|---|
-| [`IMPLEMENTATION_GUIDE.md`](IMPLEMENTATION_GUIDE.md) | **Start here to understand the code:** a guided tour, file by file |
+| [`IMPLEMENTATION_GUIDE.md`](IMPLEMENTATION_GUIDE.md) | A guided tour of the code, file by file and function by function |
 | [`QUESTIONS.md`](QUESTIONS.md) | Measured answers to the seven project questions |
 | [`member1.md`](member1.md) | Member 1 command reference |
 | `../README.md` | Member 1 specification |
 | [`../search/README.md`](../search/README.md) | Member 2 code, commands, and the post-review fixes |
+| [`../results/README.md`](../results/README.md) | What each results folder contains and which command produced it |
+
+**How the method sections (§3–§9) are written.** Each one explains:
+1. **the idea** in plain words;
+2. **an example**, from the real data where possible;
+3. **how it is done**, with the code location;
+4. **why** it was done this way.
 
 ---
 
@@ -37,25 +44,43 @@ Companion documents:
 
 ## 1. Goal and system overview
 
-**Task.** The user types a question. The system returns the 10 most similar questions from a
-corpus of up to 500,000 Quora questions, quickly enough for interactive use (target: under
-50 ms per query).
+**Task.** A user types a question. The system returns the 10 most similar questions from a corpus of up
+to 500,000 Quora questions, fast enough for interactive use: under **50 ms** per query.
 
-**How it works.** The system turns each question into a fixed-size vector (an *embedding*) using a
-learned *sentence encoder*. It stores the corpus embeddings in a *vector index* and answers a
-query by nearest-neighbour search over that index.
+**The central idea: turn text into vectors.**
+- A neural network, the **sentence encoder**, turns every question into a list of 256 numbers, called an **embedding**.
+- It is trained so that questions with the same meaning get embeddings pointing in nearly the same direction.
+- "Find similar questions" then becomes "find the nearest vectors". That is a geometry problem, which vector-search libraries (FAISS) solve very fast.
 
 ```
- question text ──► tokenizer ──► frozen GloVe 300d ──► encoder (BoW / RNN / LSTM / GRU / Transformer)
-                                                             │  256-d vector (300-d for BoW)
-                                                             ▼
- corpus vectors (10k / 100k / 500k) ──► index (Flat / HNSW / IVF / LSH) ──► top-10 IDs ──► Recall@10
+ "How do I learn Python?"
+        │
+        ▼
+ tokenizer ──► words ──► frozen GloVe word vectors (300 numbers each)
+        │
+        ▼
+ sentence encoder (BoW / RNN / LSTM / GRU / Transformer) ──► one vector (256 numbers; 300 for BoW)
+        │
+        ▼
+ vector index over the corpus (Flat / HNSW / IVF / LSH) ──► 10 nearest vectors ──► 10 question IDs ──► texts
 ```
 
-**Main questions.** The project compares five encoder families and four index types, and asks:
+**Vocabulary used throughout the report:**
+
+| Term | Meaning |
+|---|---|
+| **Query** | A question we search *with*. There are 1,000 validation and 1,000 test queries. |
+| **Corpus** | The questions we search *in*: 10k, 100k or 500k. Queries are never part of it. |
+| **Target / relevant question** | A corpus question labelled by humans as a duplicate of the query, i.e. a correct answer. |
+| **Variant** | One encoder design: `bow`, `rnn`, `lstm`, `gru`, `transformer`, `lstm_last`. |
+| **Seed** | The random starting point of a training run. Every variant is trained 3 times (seeds 42, 43, 44), and results are given as mean ± standard deviation. |
+| **Semantic Recall@10** | Of a query's true duplicates, the fraction found in its top 10, averaged over queries. It measures **retrieval quality**. |
+| **ANN Recall@10** | Of the 10 results an *exact* search returns, the fraction an *approximate* index also returns. It measures only **index accuracy**. |
+
+**What the project compares.** Five encoder families and four index types, to answer:
 - which representation retrieves true duplicates best;
-- what the encoders actually rely on, such as word order and question length;
-- what approximate search costs in accuracy and saves in time as the corpus grows.
+- what the encoders actually rely on (word order, question length, pooling);
+- what approximate search costs in accuracy, and saves in time, as the corpus grows.
 
 **Headline results** (test split, 100k corpus, mean ± sample std over seeds 42/43/44):
 
@@ -66,7 +91,9 @@ query by nearest-neighbour search over that index.
 | GloVe-average baseline | 0.759 |
 | Transformer | 0.633 |
 | LSTM last-state pooling | 0.604 |
-| Latency | **1.85 ms p50 / 2.73 ms p95 end to end at 500k** (typed text → LSTM on CPU → HNSW), Recall@10 0.702. Exact brute force at 500k: 38 / 45 ms. The target is under 50 ms. |
+| Latency | **1.85 ms p50 / 2.73 ms p95 end to end at 500k**: typed text → LSTM on CPU → HNSW, with Recall@10 0.702. Exact brute force at 500k takes 38 / 45 ms. The target is under 50 ms. |
+
+---
 
 ## 2. Team split and the file contract
 
@@ -76,7 +103,10 @@ query by nearest-neighbour search over that index.
 | Owns | Data preparation, tokenizer, vocabulary, encoders, training, exact evaluation, embedding export, E1/E3/E4 | Flat/HNSW/IVF/LSH indexes, metrics, benchmarks, E2/E5/E6/E7, live config swap |
 | Depends on | PyTorch, FAISS (exact evaluation only) | NumPy, FAISS (no PyTorch) |
 
-**The two halves share files, not code.** Member 1 writes everything under `artifacts/`; Member 2 only reads it.
+**The two halves share files, not code.**
+- Member 1 runs the encoder once over every question and saves the vectors under `artifacts/`. Member 2 only reads those files.
+- This let each member work and test independently. Member 2 built the search engine on synthetic vectors before any model existed.
+- The search engine also stays light: it needs no deep-learning library.
 
 ```
 artifacts/
@@ -84,184 +114,390 @@ artifacts/
 ├── queries.csv                qid,text,split (1000 validation + 1000 test)
 ├── ground_truth.json          {"<query qid>": [relevant corpus qids, ...]}
 ├── split_manifest.json        counts, policies, 15 invariant checks, SHA-256 fingerprints
-├── subsets/corpus_{10000,100000,500000}.npy     nested ID prefixes
+├── subsets/corpus_{10000,100000,500000}.npy     nested ID lists
 └── embeddings/<variant>/seed_<s>/
     ├── corpus_embeddings.npy  float32 (N, d), raw, not normalized
-    ├── corpus_ids.npy         int64 (N,)
+    ├── corpus_ids.npy         int64 (N,)      question ID of each row, same order
     ├── query_embeddings.npy   float32 (2000, d)
     ├── query_ids.npy          int64 (2000,)
     └── metadata.json          encoder, seed, dim, checkpoint_id, normalized=false, source, sha256 of every array
 ```
 
-- Vectors are exported **raw**, not normalized. Normalization is a search-time choice made by Member 2.
-- Normalizing at search time is what makes experiment E2 (metric comparison) possible.
-- The metadata's `checkpoint_id` and fingerprints let the loader refuse to mix incompatible
-  embedding spaces. That refusal is the subject of question 6.
+**Design decisions in the contract:**
+- **Vectors are exported raw, not scaled to length 1.** Scaling (normalization) is a search-time choice. Keeping raw vectors makes the metric comparison of question 2 possible.
+- **Each export records the `checkpoint_id` of the model that produced it.** This is a SHA-256 fingerprint of the trained weights.
+  - Vectors from two different models live in different "coordinate systems", even if both have 256 numbers.
+  - The fingerprint lets the code refuse to mix them; that failure mode is the subject of question 6.
+
+---
 
 ## 3. Data: cleaning, splits, queries and ground truth
 
 ### 3.1 Source
 
-The source is Kaggle *Quora Question Pairs* (`questions.csv`, SHA-256 `6c821a0b…0f26`).
-- 404,351 labelled rows of the form `(qid1, qid2, question1, question2, is_duplicate)`.
-- `is_duplicate=1` means the two questions are paraphrases.
+Kaggle *Quora Question Pairs* (`questions.csv`, SHA-256 `6c821a0b…0f26`):
+- 404,351 labelled rows `(id, qid1, qid2, question1, question2, is_duplicate)`;
+- `is_duplicate = 1` means humans judged the two questions to be paraphrases.
+
+Example row:
+
+| qid1 | qid2 | question1 | question2 | is_duplicate |
+|---|---|---|---|---|
+| 1 | 2 | What is the step by step guide to invest in share market in india? | What is the step by step guide to invest in share market? | 0 |
+
+The file is a list of *pairs*. We need two other things:
+- a list of **distinct questions**, to search over;
+- a list of **labelled edges**, to train on and to define correct answers.
 
 ### 3.2 Cleaning (`src/data/preprocess.py`)
 
-**Text normalization.** Unicode NFC, trim, and collapse of internal whitespace. Case and punctuation are kept in
-the stored text; lowercasing happens only in the tokenizer and in the duplicate-text key.
+**Text normalization.**
+- Unicode NFC, so the same accented letter is always one character.
+- Trim, and collapse internal whitespace.
+- Case, punctuation and numbers are **kept**, because removing them can change meaning ("Is it safe?" vs "Is it not safe?").
+- Lowercasing happens only in the tokenizer and in the key used to detect duplicate texts.
 
-**A data defect we had to resolve: ID reuse.** The file contains 789,797 distinct question IDs
-but only 537,178 distinct texts, and **13,698 IDs are attached to two unrelated questions**. For example:
+**A data defect we had to resolve: ID reuse.** The file contains 789,797 distinct question IDs but only
+537,178 distinct texts, and **13,698 IDs are attached to two unrelated questions**. For example:
 - qid 902 is both "Is it possible to travel faster than light?" and "Who are all of the Quora employees?";
 - qid 907 is both a question about POCSO law and "How do I learn Python?".
 
-The specification's default is to fail on an ID conflict, which would make the dataset
-unusable. We implemented a deterministic **`text_identity`** policy instead:
-1. Each side of each pair is identified by its *text*.
-2. An ID's primary text is the text at its first occurrence, ordered by `(pair_id, side)`.
-3. Each text keeps the smallest original ID whose primary text it is. Otherwise it receives a fresh ID above the original range: 11,559 texts got fresh IDs.
-4. All 18,901 re-bound occurrences are audited in `data/processed/qid_conflicts.csv`.
+If we trusted the IDs, these unrelated questions would be merged into one, and their pairs would become nonsense.
 
-The result is **537,178 canonical questions**, matching the commonly cited QQP size. This policy still
-needs team or instructor sign-off (see §13).
+The spec's default (`id_conflict_policy: error`) is to stop on such a conflict, which would make the
+dataset unusable. We implemented a deterministic **`text_identity`** policy instead:
+1. Each side of each pair is identified by its *text*, not its ID.
+2. An ID's primary text is the text where the ID first occurs, ordered by `(pair_id, side)`.
+3. Each text keeps the smallest original ID whose primary text it is. Otherwise it gets a fresh ID above the original range; 11,559 texts got fresh IDs.
+4. All 18,901 re-bound occurrences are listed in `data/processed/qid_conflicts.csv` for audit.
 
-**Edges.** Pairs are stored as unordered edges `(min qid, max qid)`. Cleaning removed four kinds of edge:
+The result is **537,178 canonical questions**, matching the commonly cited QQP size. This policy still needs
+team or instructor sign-off (see §13).
 
-| Removed | Count |
-|---|---|
-| Invalid rows (empty text) | 2 |
-| Self-pairs after text merging (5 of them labelled negative) | 37 |
-| Edges with contradictory labels (both 0 and 1 for the same pair) | 10 |
-| Repeated identical rows (forward or reversed) | 516 |
+**Edges.**
+- Each labelled pair is stored once, as an unordered edge `(smaller qid, larger qid)`.
+- Cleaning removed four kinds of edge:
 
-After cleaning: **403,776 edges, of which 148,776 are positive**.
+| Removed | Count | Why |
+|---|---|---|
+| Invalid rows (empty text) | 2 | nothing to embed |
+| Self-pairs after text merging (5 of them labelled negative) | 37 | a question paired with itself carries no information |
+| Edges with contradictory labels (both 0 and 1 for the same pair) | 10 | we cannot know which label is right, so we don't guess |
+| Repeated identical rows (forward or reversed) | 516 | would count the same pair twice |
+
+After cleaning: **403,776 edges, of which 148,776 are positive** (duplicates).
 
 ### 3.3 Leakage-safe split (`src/data/split.py`)
 
-Duplicate relations are transitive in practice: if A≈B and B≈C, a model that saw A–B and B–C
-during training has effectively seen C. A random pair split would therefore leak.
+This is the most important correctness step: if it is wrong, every number in this report is wrong.
 
-**How the split works:**
-1. **Union-find** builds connected components over positive edges only. Every canonical question
-   belongs to exactly one group; singletons are groups too. There are 448,102 groups, and the largest has 108 questions.
-2. Groups, never individual questions, are assigned to train/validation/test with a seeded
-   *largest-deficit greedy* fill. Achieved ratios: **80.0 / 10.0 / 10.0 %** (429,743 / 53,718 / 53,717
-   questions).
-3. Pairs whose endpoints fall in different partitions are excluded from training (86,519 of them).
+#### The problem: leakage
 
-### 3.4 Queries and ground truth
+We want to measure whether the model finds paraphrases **it has never seen**. Suppose we split the *pairs*
+randomly into 80 % train and 20 % test:
 
-From the validation and test partitions, 1,000 + 1,000 queries are chosen by a conservative procedure:
-- A query must have at least one positive neighbour.
-- Its positives are reserved as *targets*.
-- A question adjacent to an already-chosen query cannot itself be a query.
-- Queries are never placed in the index, so a query cannot retrieve itself.
+> Training contains the pair **A ≡ B**. The test asks "find the duplicates of A", and the answer is B. The
+> model was trained to put A and B close together, so it answers from memory. The score looks excellent
+> and measures nothing.
 
-**Relevance** is defined by *direct* positive edges only, with no transitive closure.
-- 3,660 targets in total.
-- 1.88 relevant questions per query on average, maximum 32.
+Leakage can also be **indirect**. If training contains A ≡ B and B ≡ C, the model pulls all three
+together, so testing "A → C" is also memorised. A correct split must therefore make sure that **no chain
+of duplicate labels connects a training question to a test question**.
+
+#### Step 1: group connected questions (union-find)
+
+Picture each question as a dot and each **duplicate** edge as a line between two dots. A *group* (a
+"connected component") is everything you can reach by following lines:
+
+```
+ A ── B ── C        D ── E        F        G
+   group 1          group 2    group 3  group 4     (F and G have no labelled duplicate)
+```
+
+- **Only duplicate edges count.** A "not duplicate" label doesn't tie two questions together.
+- **How the code builds the groups: union-find.**
+  - Every question starts as its own group, and each duplicate edge merges the two groups it touches.
+  - A group's ID is its smallest question ID.
+- **Real numbers:**
+  - 537,178 questions form **448,102 groups**;
+  - 387,722 questions have no labelled duplicate (groups of 1);
+  - 48,187 groups have 2 questions and 7,241 have 3;
+  - the largest group has 108.
+- **Safety check:** if one group contained more than 5 % of all questions, the program would stop instead of splitting it.
+
+#### Step 2: assign whole groups to train / validation / test
+
+1. The groups are shuffled with a fixed seed.
+2. Each group in turn goes to the split that is **furthest below its target**: 80 / 10 / 10 % of the *questions*. This is a *largest-deficit greedy* fill.
+   - Example: train holds 79.9 % of its share and test 9.8 %. Test is further behind, so the next group goes to test.
+3. Achieved: **80.0 / 10.0 / 10.0 %**, i.e. 429,743 / 53,718 / 53,717 questions.
+
+**Why this removes leakage.** A group is never cut in two, so no duplicate edge, direct or indirect, connects
+two splits. The 86,519 labelled pairs whose two questions ended up in different splits are all
+"not duplicate" pairs (otherwise they would be in the same group). They are not used for training.
+
+#### Step 3: choose the queries
+
+1,000 queries are drawn from the validation split and 1,000 from the test split. A question is
+**eligible** if it lies in that split and has **at least one direct duplicate**, so there is something to find.
+
+The eligible questions are shuffled with a seed and examined one by one:
+
+| Situation | Decision | Why |
+|---|---|---|
+| It is already the answer (target) of a chosen query | skip | a question cannot be both a query and an answer |
+| One of its duplicates is already a chosen query | skip | the same reason, seen from the other side |
+| Otherwise | **accept** it as a query, and **reserve** all its direct duplicates as its targets | — |
+
+**Real example** (validation query 536, from a group of 4 questions):
+```
+QUERY  536    "How much time does it take to learn Android app development from scratch?"
+target 535    "How many months does it take to gain knowledge in developing Android apps from scratch?"
+target 36748  "How long does it take for a complete beginner to learn how to develop android apps?"
+target 67973  "How long does it take to learn how to develop an Android app?"
+```
+`ground_truth.json` stores `"536": [535, 36748, 67973]`. If the system's top 10 contains 2 of these 3,
+the recall for this query is 2/3.
+
+#### Step 4: ground truth (what counts as a correct answer)
+
+- **Relevance is defined by direct duplicate edges only**, with no transitive closure.
+  - If X is connected to the query only *through* another question, X does not count as a correct answer, even though it is probably a paraphrase.
+- In total: **3,660 targets**, 1.88 relevant questions per query on average, maximum 32.
 - 39 queries have more than 10 relevant questions, so their Recall@10 can never reach 1.
+- QQP labels are incomplete: many true paraphrase pairs were never labelled. Some retrieved questions are
+  therefore correct but counted as misses, and **our recall is a lower bound** on the true quality.
 
-### 3.5 Nested corpus subsets
+#### Step 5: nested corpus subsets
 
-There is a single ordered corpus sequence, and the 10k / 100k / 500k subsets are its **prefixes**, so every subset
-contains the smaller ones. The order is:
-1. all 3,660 targets, so every query has its answers even in the 10k corpus;
-2. train questions in the order of a seeded shuffle of train *pairs*;
-3. remaining train questions;
-4. remaining held-out (non-query) questions.
+The corpus is what we search *in*. **Queries are never in it**: a query would always find itself at rank 1.
 
-Step 2 keeps **87,339 labelled training pairs** (51,440 positive and 35,899 negative, covering 96,339
-questions) inside the 100k development subset. Filling it with randomly chosen train questions would keep
-only about 16k.
+All non-query questions are placed into **one ordered list**, and the 10k / 100k / 500k corpora are its
+first 10,000 / 100,000 / 500,000 entries:
 
-**Integrity.** All 15 invariant checks recorded in `split_manifest.json` pass. They cover:
-- no group crosses partitions;
-- no held-out ID appears in the training pairs;
-- queries are outside the index;
-- targets are in the smallest subset;
-- the subsets are nested and exactly sized;
-- query counts and splits are exact.
+```
+position:  0 ......... 3,659 | 3,660 ...................................... ~430,000 | ....... 535,178
+           all 3,660         | training questions, added pair by pair,               | remaining validation/test
+           targets           | then the remaining training questions                | questions (non-query)
+```
+
+The order is:
+1. **all 3,660 targets**, so every query has all its answers even in the 10k corpus;
+2. **training questions, two at a time, as pairs**, following a seeded shuffle of the training pairs;
+3. the remaining training questions;
+4. the remaining held-out (validation/test) questions that are not queries.
+
+**Why prefixes:**
+- 10k ⊂ 100k ⊂ 500k, and every answer is present at every size.
+- When the corpus grows, the only thing added is more *distractors* (wrong answers competing for the 10 places).
+- So the recall drop from 10k to 500k (question 5) measures how well the **encoder** separates questions, not answers going missing.
+
+**Why pairs are added two at a time ("pair-aware fill").** Step 2 keeps **87,339 labelled training pairs**
+inside the 100k development corpus: 51,440 positive and 35,899 negative, covering 96,339 questions.
+Filling the 100k with randomly chosen training questions would keep only about 16k complete pairs, because
+most pairs would have one question inside and one outside. 35,178 questions don't fit in the 500k and are unused.
+
+**Training pairs:** the labelled pairs with **both** questions in the train split **and** in the 100k corpus.
+Training questions also appear in the search corpus; that is fine, because every query and every target
+comes from validation/test groups the model never saw.
+
+#### Step 6: integrity checks
+
+All **15 invariant checks** recorded in `split_manifest.json` pass. If any one fails, the program stops before writing anything.
+
+| Check | Guarantees |
+|---|---|
+| `no_group_crosses_splits` | every group is entirely in one split (no leakage) |
+| `no_heldout_ids_in_train_pairs` | no validation/test question is used in training |
+| `queries_outside_index` | no query is in any corpus |
+| `targets_in_smallest_subset` | every answer is in the 10k corpus, so also in 100k and 500k |
+| `query_not_own_target` | a query is never its own answer |
+| `nested_subsets`, `exact_subset_sizes`, `subset_ids_unique` | 10k ⊂ 100k ⊂ 500k with exact sizes and no repeats |
+| `exact_query_counts`, `queries_in_correct_split` | exactly 1,000 validation and 1,000 test queries, each in its own split |
+
+The remaining checks cover unique IDs, valid pair references, contradiction-free edges, non-empty targets,
+and training endpoints inside the 100k corpus.
+
+#### Why validation and test are kept apart
+
+- **Validation queries are used during training**, to pick the best epoch and decide when to stop. A score used to make a decision is slightly optimistic.
+- **Test queries are used only for the final numbers**, because no decision was ever made with them.
+
+#### Reproducibility
+
+`SeedSequence(42).spawn(6)` creates six independent random streams, one per step:
+1. groups;
+2. validation queries;
+3. test queries;
+4. pair order;
+5. rest of train;
+6. rest of held-out.
+
+Changing one step never changes another. The same input file gives **byte-identical** splits on every
+machine, and the SHA-256 fingerprints in the manifest prove it.
+
+---
 
 ## 4. Text processing: tokenizer, vocabulary, GloVe
 
-| Component | Choice |
-|---|---|
-| Tokenizer | Lowercase, NFC, regex `\w+(?:['’]\w+)*\|[^\w\s]`, so "don't" stays one token and punctuation becomes separate tokens |
-| Length | At most 64 tokens, truncation keeps the first 64. 457 of 537,178 questions are truncated; no test query is. |
-| Special IDs | `<PAD>` = 0, `<UNK>` = 1 |
-| Vocabulary | **Train-only**: tokens of the 96,339 questions in `train_pairs.csv` that exist in GloVe. Size 29,474. |
-| Word vectors | GloVe 6B 300d (`glove.6B.300d.txt`, SHA-256 `a12599d4…`), **frozen** during training |
-| `<PAD>` row | All zeros |
-| `<UNK>` row | `default_rng(42).standard_normal(300) × 0.05`, shared by all out-of-vocabulary tokens |
-| UNK rate | Train 2.55 %, validation 2.82 %, test 2.85 % |
-| Cache | Every question is tokenized once into `token_cache.npz` (flat IDs + offsets + original lengths) |
+**The idea.** A network reads numbers, not text. So each question goes through these stages:
+1. text;
+2. a list of **tokens** (words and punctuation);
+3. a list of **token IDs** (positions in a vocabulary);
+4. a list of **word vectors** (GloVe);
+5. the encoder.
 
-**Why train-only.** Building the vocabulary from all questions would leak test-split words into
-training. The small gap between the train and test UNK rates (2.55 % vs 2.85 %) confirms
-that out-of-vocabulary text is not a major factor.
+**Example.**
+```
+"What's the best way to learn C++?"
+  → tokens:      what's | the | best | way | to | learn | c | + | + | ?
+  → token IDs:   one integer per token (an unknown word becomes 1 = <UNK>)
+  → GloVe:       10 vectors × 300 numbers
+```
+
+| Component | Choice | Why |
+|---|---|---|
+| Tokenizer | Lowercase, NFC, regex `\w+(?:['’]\w+)*\|[^\w\s]`: a word (an apostrophe may stay inside it), or one punctuation mark | "don't" stays one token; "?" is kept, because it marks a question |
+| Length | At most 64 tokens; longer questions keep their first 64. 457 of 537,178 questions are truncated; no test query is. | bounds memory and time |
+| Special IDs | `<PAD>` = 0, `<UNK>` = 1 | padding for batching; one shared token for unknown words |
+| Vocabulary | **Train-only**: tokens of the 96,339 questions in `train_pairs.csv` that exist in GloVe. Size 29,474. | no test words leak into the model |
+| Word vectors | GloVe 6B 300d (`glove.6B.300d.txt`, SHA-256 `a12599d4…`), **frozen** during training | spec requirement; keeps the trainable part small |
+| `<PAD>` row | All zeros | padding must carry no signal |
+| `<UNK>` row | `default_rng(42).standard_normal(300) × 0.05` (small and fixed) | 6,345 training token types not in GloVe share it |
+| UNK rate | Train 2.55 %, validation 2.82 %, test 2.85 % | out-of-vocabulary text is not a major factor |
+| Cache | Every question is tokenized once into `token_cache.npz` (flat IDs + offsets + original lengths) | training and evaluation never re-tokenize |
+
+**What GloVe is.** A public table that gives each English word a 300-number vector, learned from 6 billion
+words of text. Words used in similar contexts get similar vectors ("car" is close to "vehicle"). Our
+encoders start from this knowledge rather than learning words from 87k pairs.
+
+**Padding and the mask.** Questions in a batch have different lengths. Shorter ones are padded on the
+*right* with `<PAD>`, and a boolean **mask** marks the real positions:
+```
+[ how  do  i   learn python ?     ]     mask  [T T T T T T]
+[ is   x   safe ?   <PAD>  <PAD>  ]           [T T T T F F]
+```
+Every encoder uses the mask so that padding never changes a sentence's vector (§5).
+
+**Why train-only.** Building the vocabulary from all questions would let test-split words shape the
+model. The small gap between train and test UNK rates (2.55 % vs 2.85 %) shows this costs little.
+
+---
 
 ## 5. Sentence encoders
 
-All encoders share the frozen GloVe embedding layer (8,842,200 frozen parameters) and the
-padding mask convention (`True` = real token).
+**The idea.** After the GloVe lookup, a question is a sequence of word vectors. The encoder turns that sequence
+into **one** sentence vector. The variants differ only in *how* they combine words.
 
-| Variant | Architecture | Pooling | Output dim | Trainable params |
+All encoders:
+- share the frozen GloVe layer (8,842,200 frozen numbers = 29,474 words × 300);
+- share the mask convention (`True` = real token);
+- output **raw** vectors.
+
+| Variant | How it builds the sentence vector | Pooling | Output dim | Trainable params |
 |---|---|---|---:|---:|
-| `bow` | Masked mean of GloVe vectors, no learned weights | mean | 300 | 0 |
-| `rnn` | 1-layer Elman RNN (tanh), hidden 256, packed sequences | mean | 256 | 142,848 |
-| `lstm` | 1-layer LSTM, hidden 256, packed sequences | mean | 256 | 571,392 |
-| `gru` | 1-layer GRU, hidden 256, packed sequences | mean | 256 | 428,544 |
-| `transformer` | Linear 300→256, sinusoidal positions, 2 encoder layers (4 heads, FFN 512, GELU, dropout 0.1), bidirectional attention with key-padding mask | mean | 256 | 1,131,264 |
-| `lstm_last` | Same LSTM | **last real hidden state** | 256 | 571,392 |
+| `bow` | **Average of the word vectors.** No learning at all. | mean | 300 | 0 |
+| `rnn` | Reads words left to right, updating a 256-number "memory" with a simple tanh cell (Elman RNN), using packed sequences | mean | 256 | 142,848 |
+| `lstm` | Same, with an **LSTM** cell: input, forget and output *gates* decide what to keep, so it remembers longer | mean | 256 | 571,392 |
+| `gru` | Same, with a **GRU** cell: a lighter LSTM with 2 gates | mean | 256 | 428,544 |
+| `transformer` | Linear 300→256; sinusoidal position codes; 2 encoder layers (4 heads, FFN 512, GELU, dropout 0.1). **Every word attends to every other word at once**, with a padding mask. | mean | 256 | 1,131,264 |
+| `lstm_last` | The same LSTM, but the sentence vector is the **memory after the last real word** | **last** | 256 | 571,392 |
 
-**Pooling** (`src/encoders/pooling.py`) is mask-aware:
-- **mean** averages real tokens only;
-- **max** fills padding with −∞ before taking the maximum;
-- **last** takes the hidden state at position `length − 1`.
+**Where the parameter counts come from.**
+- The RNN has one weight set: (300 + 256) × 256 weights + 2 × 256 biases = 142,848.
+- The LSTM has four (three gates and a candidate memory), so 4 × 142,848 = 571,392.
+- The GRU has three, so 428,544.
+- The Transformer adds the 300→256 projection, then attention and feed-forward weights for 2 layers.
 
-Recurrent encoders use `pack_padded_sequence`, so padding never enters the recurrence. A unit test checks that every
-encoder gives the same vector for a sentence alone and inside a padded batch.
+**Pooling** (`src/encoders/pooling.py`) turns one vector per word into one per sentence, using only real tokens:
 
-**Inference adapter** (`src/encoders/inference.py`): `load_encoder(checkpoint).encode(list_of_texts)`
-returns raw float32 vectors.
-- It sorts inputs by length into batches and restores the original order afterwards.
+| Mode | Computes | How padding is excluded |
+|---|---|---|
+| **mean** | the average of the real words' hidden states | padding is zeroed and the sum is divided by the *true* length |
+| **max** | for each of the 256 numbers, the largest value over the words | padding is set to −∞ first |
+| **last** | the hidden state at position `length − 1` | reads the last *real* position directly |
+
+**Packed sequences.**
+- Recurrent encoders use `pack_padded_sequence`, which tells PyTorch each sentence's true length. The recurrence stops at the last real word and never reads padding.
+- Without it, `last` pooling would return the memory *after* the padding, and a sentence's vector would depend on how long its batch-mates were.
+- A unit test checks that every encoder gives the same vector for a sentence alone and inside a padded batch.
+
+**Transformer details.**
+- The padding mask is passed as `src_key_padding_mask = ~valid_mask`. PyTorch expects True = *ignore*, the opposite of our convention.
+- Attention is bidirectional: every word sees the whole sentence.
+- The position codes are fixed sine/cosine waves that tell the model word order. Without them, attention alone would ignore order.
+
+**BoW is deterministic.** It has no trainable weights, so seeds 42, 43 and 44 produce exactly the same
+model, with the same `checkpoint_id`, and its standard deviation across seeds is 0.
+
+**Inference adapter** (`src/encoders/inference.py`): `load_encoder(checkpoint).encode(list_of_texts)` returns raw float32 vectors.
+- It sorts inputs by length into batches (less padding, faster) and restores the original order afterwards.
 - It refuses blank input.
 - It refuses to load a checkpoint whose vocabulary fingerprint does not match the vocabulary on disk.
 
+---
+
 ## 6. Siamese training
 
-**Objective.** A *Siamese* setup: one shared encoder `f` embeds both questions of a labelled pair, and
-the margin contrastive loss is applied to the Euclidean distance `D = ‖f(q₁) − f(q₂)‖`:
+**The idea.** Show the model two questions and teach it "these mean the same" or "these don't".
+
+```
+question 1 ──► [ encoder f ] ──► z1 ┐
+               (same weights)       ├──► D = ‖z1 − z2‖ ──► contrastive loss
+question 2 ──► [ encoder f ] ──► z2 ┘
+```
+
+**Why "Siamese".** Both questions go through **the same encoder, with literally the same weights**. Every
+question is then embedded in one shared space, so comparing two vectors is meaningful. Search depends on this.
+
+**Objective: the margin contrastive loss** on the Euclidean distance `D = ‖f(q₁) − f(q₂)‖`:
 
 ```
 L = y · D² + (1 − y) · max(0, m − D)²,   y = 1 for duplicates, margin m = 1
 ```
 
-This pulls duplicates together and pushes non-duplicates at least `m` apart. It is checked against a
+| Pair | Loss term | Effect on the vectors |
+|---|---|---|
+| duplicate (y = 1) | D² | pulled together; zero loss only when they coincide |
+| non-duplicate (y = 0), closer than 1 | (1 − D)² | pushed apart |
+| non-duplicate, already farther than 1 | 0 | left alone ("far enough") |
+
+The margin stops the model from pushing non-duplicates infinitely far apart. The loss is checked against a
 hand-computed value (0.40625) in the tests.
 
-| Hyperparameter | Value (frozen for all variants; nothing tuned on test) |
+| Hyperparameter | Value (fixed in advance for all variants; nothing tuned on test) |
 |---|---|
 | Optimizer | AdamW, lr 1e-3, weight decay 1e-4 |
 | Batch size | 128 pairs |
-| Gradient clipping | 1.0 (L2 norm) |
-| Epochs | At most 10, early stopping with patience 2 on validation Recall@10 |
+| Gradient clipping | 1.0 (L2 norm), which prevents unstable large updates |
+| Epochs | At most 10, with early stopping after 2 epochs without improvement in validation Recall@10 |
 | Budget | 40 min wall-clock per variant per seed, including validation and checkpointing |
 | Seeds | 42, 43, 44. Each controls weight initialization and data order (per-epoch generator seeded `seed·1000 + epoch`) |
-| Training data | The 87,339 train pairs |
+| Training data | The 87,339 train pairs (§3.3) |
 
-**Model selection.**
-- Validation Recall@10 (exact cosine, 100k corpus, 1,000 validation queries) is measured at
-  epoch 0 (the untrained model) and after every epoch.
-- The best epoch is saved as `best.pt`; `latest.pt` keeps the optimizer and RNG state for resuming.
+**The training loop** (`src/training/trainer.py`):
+```
+epoch 0: measure validation Recall@10 of the untrained model (reference point)
+for epoch 1..10:
+    for each shuffled batch of 128 pairs:
+        z1, z2 = f(q1), f(q2);  loss = contrastive(z1, z2, y)
+        backpropagate, clip gradients to norm 1.0, AdamW step
+    validate: encode the 1,000 validation queries and the 100k corpus, exact cosine search, Recall@10
+    improved?            → save best.pt
+    always               → save latest.pt (weights + optimizer + random state, for resuming)
+    2 epochs w/o gain    → stop (patience)
+    budget cannot fit another epoch + validation → stop
+```
+
+**Model selection uses the task, not the loss.**
+- We keep the epoch with the best validation *retrieval* score, because a lower training loss doesn't guarantee better search.
 - Non-finite losses or gradients stop the run with an error rather than corrupting it.
 
 **Bookkeeping per run** (`checkpoints/<variant>/seed_<s>/`):
-- `train_log.jsonl` (one line per epoch);
-- `run_meta.json` (status, stop reason, parameter counts, environment, git commit, source hashes, fingerprints);
-- the resolved config.
+- `best.pt` and `latest.pt` hold the trainable weights only; the frozen GloVe table is reloaded and verified by fingerprint.
+- `train_log.jsonl`: one line per epoch.
+- `run_meta.json`: status, stop reason, parameter counts, environment, git commit, source hashes, fingerprints.
+- The resolved config.
 
 **What happened** (all 15 neural runs finished with status `complete`, stop reason `patience`):
 
@@ -273,86 +509,142 @@ hand-computed value (0.40625) in the tests.
 | transformer | 0.469 → 0.583 → **0.588** → 0.560 → 0.571 | 2, 1, 1 | 125 s |
 | lstm_last | 0.518 → **0.600** → 0.589 → 0.593 | 1, 2, 1 | 68 s |
 
-**Observation.** Training loss kept falling every epoch (e.g. LSTM 0.173 → 0.098) while validation
-recall peaked after 1–4 epochs. Two causes are likely:
-- **Objective mismatch.** The loss works on raw Euclidean distance, but retrieval ranks by cosine.
+**Observation.** Training loss kept falling every epoch (e.g. LSTM 0.173 → 0.098) while validation recall
+peaked after 1–4 epochs. Two causes are likely:
+- **Objective mismatch.**
+  - The loss works on raw Euclidean distance, but retrieval ranks by cosine (the angle).
+  - The model can reduce its loss by changing vector *lengths*, which cosine ignores.
 - **A small labelled set.** There are only 87k pairs, and the models overfit them quickly.
 
 Every run finished far inside the 40-minute budget.
 
-**Note on initialization.** The *untrained* RNN, LSTM and GRU already score about 0.69–0.72, close to BoW. This is because
-their input is GloVe and a random recurrent network roughly averages it. The Transformer starts much
-lower (0.47) because of its random input projection.
+**Note on initialization.** The *untrained* RNN, LSTM and GRU already score about 0.69–0.72, close to BoW.
+Their input is GloVe, and a random recurrent network roughly averages it. The Transformer starts much lower
+(0.47) because its random input projection scrambles the GloVe vectors.
+
+---
 
 ## 7. Evaluation protocol
 
-**Metric.** *Semantic Recall@10* is the fraction of a query's relevant questions that appear in its top 10, averaged over queries:
+**The idea.** Measure encoder quality with **exact** search, so no index approximation is mixed into the encoder comparison.
+
+**Metric.** *Semantic Recall@10* is the fraction of a query's relevant questions found in its top 10, averaged over queries:
 
 ```
 Recall@10(q) = |top10(q) ∩ relevant(q)| / |relevant(q)|
 ```
+Example: a query with 3 relevant questions, 2 of them in the top 10, gives 2/3 ≈ 0.667. Recall@10 for a
+model is the average of these values over the 1,000 test queries.
 
-**How it is computed:**
+**How it is computed** (`src/evaluation/encoder_eval.py`):
+- **Exact cosine search.**
+  - Vectors are scaled to length 1, which makes the dot product equal the cosine.
+  - FAISS `IndexFlatIP` then compares each query with every corpus vector.
+  - Ties are broken by smaller ID, so results are identical on every run.
 - Duplicate IDs in a result list are counted once.
 - Queries with an empty relevance list are rejected.
-- **Exact cosine** search: FAISS `IndexFlatIP` on L2-normalized copies, with ties broken by ascending ID.
+- Before evaluating, the code checks that every target is present in the corpus being searched.
 
 **Split discipline:**
 - Model selection and early stopping use **validation** only.
 - All reported encoder comparisons and experiments use **test**.
 - Hyperparameters were fixed in advance and never changed after looking at test numbers.
 
-**Aggregation.** Results are given as mean ± sample std (ddof = 1) over seeds 42/43/44. BoW is
-deterministic: its three seeds are identical, so its std is 0.
+**Aggregation.**
+- Results are given as mean ± sample std (ddof = 1) over seeds 42/43/44.
+- The std shows how much of a difference between encoders could be training luck.
+- BoW is deterministic, so its std is 0.
 
-**Latency.**
-- Single-query timing after warm-up, with one FAISS thread and CUDA synchronization around encoding.
-- Split into encode / search / end-to-end, each reported as p50 and p95.
+**Latency.** We time what a user experiences: **one query at a time**, after warm-up.
+- One FAISS thread, so results don't depend on the machine's core count.
+- CUDA synchronization around encoding, so GPU work is actually finished when the clock stops.
+- Split into encode / search / end-to-end.
+- Reported as **p50** (the median) and **p95** (95 % of queries were at least this fast). The 50 ms goal is about the slow tail, hence p95.
+
+---
 
 ## 8. Embedding export and integration with the search layer
 
-**Export** (`src/export.py`):
+**The idea.** Run each trained encoder once over the whole corpus and all queries, and save the vectors.
+The search side then never needs the model.
+
+**Export** (`src/export.py`, `python -m src.cli export`):
 1. Encodes the corpus subset and all 2,000 queries with the best checkpoint.
-2. Writes arrays through `open_memmap` into a staging directory.
-3. Spot-checks 32 random rows by re-encoding them (max abs error about 4 × 10⁻⁷).
-4. Publishes by atomic rename.
-5. Refuses to overwrite unless `--replace` is given.
+2. Writes the arrays through `open_memmap` (straight to disk, without holding 500k × 256 floats in RAM) into a **staging** directory.
+3. Spot-checks 32 random rows by re-encoding them; the maximum absolute error is about 4 × 10⁻⁷.
+4. Scans for NaN, infinity and all-zero rows, which would break cosine.
+5. **Publishes by atomic rename.** The staging folder becomes the real folder in one step, so a crash never leaves a half-written export that looks complete.
+6. Refuses to overwrite an existing export unless `--replace` is given.
 
 BoW seeds 43 and 44 are hardlinks of seed 42's arrays, because BoW is deterministic.
 
-**Validation** (`validate-export`) checks:
+**Validation** (`python -m src.cli validate-export`) checks:
 - the SHA-256 of every array against the metadata;
 - shapes and dtypes;
 - that there are no near-zero vectors;
 - that the IDs match the subset and query files.
 
-All 18 exports (6 variants × 3 seeds, 100k) pass. 500k exports exist for LSTM seeds 42, 43 and 44, used for question 5 and the end-to-end latency.
+All 18 exports (6 variants × 3 seeds, 100k) pass. 500k exports exist for LSTM seeds 42, 43 and 44; they are used
+for question 5 and the end-to-end latency.
 
-**Integration gate.** Member 2's `load_artifacts` + `FlatIndex` on the real LSTM seed-42
-export gives test Recall@10 = **0.8019**, identical to Member 1's own evaluator.
-Member 2's `benchmark` command reproduces the same 0.8019 on the test split. Before the split fix it
-mixed both splits and reported 0.796. It runs every index on the real exports.
+**Integration gate.** Member 2's `load_artifacts` + `FlatIndex` on the real LSTM seed-42 export gives test
+Recall@10 = **0.8019**, identical to Member 1's own evaluator. Two independent implementations agreeing to
+4 decimals is strong evidence that the file contract is understood the same way on both sides.
+- Member 2's `benchmark` command reproduces the same 0.8019 on the test split. Before the split fix it mixed both splits and reported 0.796.
+- It runs every index on the real exports.
+
+**End-to-end system** (`src/end_to_end.py`, `python -m src.cli query`):
+1. Loads the encoder and that encoder's exported corpus vectors.
+2. Verifies that their `checkpoint_id`s match, and otherwise stops with `IncompatibleIndexError`.
+3. Builds Member 2's configured index.
+4. Answers typed questions, timing encode, search and the total.
+
+---
 
 ## 9. Search layer (Member 2)
 
-All indexes implement one protocol, `build(embeddings, ids)` and `search(queries, k) → (ids, scores)`,
-and return real question IDs through FAISS `IndexIDMap2`.
+**The idea.** Given 500k vectors, find the 10 nearest to a query vector. Comparing against all of them
+(*brute force*) is exact but slow at scale. *Approximate nearest-neighbour* (ANN) indexes inspect only a
+small part of the corpus, chosen cleverly: much faster, but they can miss some true neighbours.
 
-| Index | Implementation | Default parameters |
-|---|---|---|
-| Flat | FAISS `IndexFlatIP` (cosine/dot) or `IndexFlatL2`, exact | none |
-| HNSW | FAISS `IndexHNSWFlat`, graph-based approximate search | M = 32, efConstruction = 200, efSearch = 64 |
-| IVF | FAISS `IndexIVFFlat`, k-means coarse quantizer | nlist = 512, nprobe = 16 |
-| LSH | From-scratch NumPy random-hyperplane LSH; candidate union over tables, then exact re-ranking | 12 bits × 16 tables |
+All indexes implement one protocol, `build(embeddings, ids)` and `search(queries, k) → (ids, scores)`, and
+return **real question IDs**.
+- FAISS internally numbers vectors 0, 1, 2…; the `IndexIDMap2` wrapper (Flat, HNSW) translates those numbers back to IDs.
+- IVF stores the IDs natively.
 
-**Metrics:** cosine, dot or Euclidean, each optionally on unit-normalized vectors, all selected
-from YAML or `--override` without code changes (`live-swap`).
+| Index | Implementation | How it works | Default parameters | Knob |
+|---|---|---|---|---|
+| **Flat** | FAISS `IndexFlatIP` (cosine/dot) or `IndexFlatL2`, exact | compares the query with every vector | none | none (always exact) |
+| **HNSW** | FAISS `IndexHNSWFlat` | builds a graph linking each vector to its nearest neighbours, in layers: sparse long-range links on top, all vectors at the bottom. Search walks greedily downhill towards the query. | M = 32, efConstruction = 200, efSearch = 64 | `efSearch`: candidates kept during the walk; higher is more accurate and slower; no rebuild needed |
+| **IVF** | FAISS `IndexIVFFlat`, k-means coarse quantizer | k-means sorts the corpus into `nlist` clusters; a query scans only its `nprobe` nearest clusters (16/512 ≈ 3 % of the corpus) | nlist = 512, nprobe = 16 | `nprobe`: more clusters means more recall and slower search |
+| **LSH** | From-scratch NumPy random-hyperplane LSH | random planes give each vector a bit pattern; vectors with matching patterns share a bucket; the query's buckets in all tables are collected and re-ranked exactly | 12 bits × 16 tables | more bits: smaller buckets, faster, less recall; more tables: more recall, more candidates |
 
-**Query splits.** Every search runner takes `--split` and defaults to the **test** split. The
-search questions (2, 5, 6, 7) were measured on the test split with `experiments/search_questions.py`,
-using Member 2's index classes; the post-review fixes do not change those index algorithms.
+**LSH in more detail** (`search/lsh.py`):
+- A random plane through the origin gives each vector one bit: which side of the plane it lies on.
+- Two vectors at angle θ get the same bit with probability **1 − θ/π**, so similar directions usually agree.
+- With 12 planes per table, a bucket holds vectors whose 12 bits all match.
+- With 16 independent tables, a true neighbour gets 16 chances to share a bucket with the query. The overall chance of becoming a candidate is `1 − (1 − p¹²)¹⁶`.
+- Candidates are then **re-ranked exactly**, so LSH never returns a wrong order among the candidates it found; it can only miss neighbours outside them.
+- **Weakness:** when an encoder's vectors all sit in a narrow cone (Transformer, RNN; §10.1), nearly all vectors share the same bits. LSH then re-ranks almost the whole corpus and becomes slower than brute force (question 7).
 
-**Post-review fixes.** These were applied after the review:
+**Metrics:** cosine, dot or Euclidean, each optionally on unit-normalized vectors, all selected from YAML or
+`--override` without code changes (`live-swap`).
+- On unit vectors, ‖a − b‖² = 2 − 2·cos(a, b), so all three give the same ranking.
+- On raw vectors, dot product favours long vectors regardless of meaning (question 2).
+
+**Measurement** (`search/benchmark.py`):
+- Single-query latency after 100 warm-up queries, 3 repetitions, FAISS pinned to 1 thread; reports mean, p50, p95 and p99.
+- Build time.
+- Index size.
+- Peak memory, sampled every 5 ms during the build.
+- ANN and semantic Recall@10.
+- How many queries were evaluated and how many were excluded.
+
+**Query splits.** Every search runner takes `--split` and defaults to the **test** split. The search
+questions (2, 5, 6, 7) were measured on the test split with `experiments/search_questions.py`, using Member 2's
+index classes. Member 2's own runners (`results/search/`) reproduce those numbers (see `results/README.md`).
+
+**Post-review fixes.** These were applied after the code review:
 - split selection;
 - realistic mock geometry;
 - excluded-query reporting;
@@ -366,6 +658,8 @@ using Member 2's index classes; the post-review fixes do not change those index 
 - structural sweeps.
 
 The full list is in [`search/README.md`](../search/README.md#changes-after-the-code-review).
+
+---
 
 ## 10. Results
 
@@ -382,12 +676,14 @@ The full list is in [`search/README.md`](../search/README.md#changes-after-the-c
 
 **Reading the table:**
 - The gated recurrent models (LSTM, GRU) are best.
-- The parameter-free GloVe average is a **strong baseline**: trained RNN beats it by only 1.7 points.
-- The Transformer, despite the most parameters, is 17 points behind the LSTM.
-- Last-state pooling costs the LSTM 20 points.
+- The parameter-free GloVe average is a **strong baseline**: the trained RNN beats it by only 1.7 points.
+- The Transformer, despite having the most parameters, is 17 points behind the LSTM.
+- Last-state pooling costs the LSTM 20 points (question 4 explains why).
+- Test scores are slightly higher than validation for every model. That's a property of the two query sets, not overfitting to test: test was never used for any decision.
 
-**Why the Transformer is weak here.** Its vectors occupy a very narrow cone: two random
-corpus questions have cosine **0.995** in its space, compared with 0.22 for the LSTM.
+**Why the Transformer is weak here.** Its vectors occupy a very narrow cone: two random corpus questions have
+cosine **0.995** in its space, compared with 0.22 for the LSTM. When everything points almost the same way,
+small differences must carry all the meaning.
 
 | Encoder | Mean cosine between random corpus questions |
 |---|---:|
@@ -398,8 +694,9 @@ corpus questions have cosine **0.995** in its space, compared with 0.22 for the 
 | rnn | 0.986 |
 | transformer | 0.995 |
 
-The RNN is almost as collapsed yet still retrieves well, so cone collapse alone does not explain the
-gap. A more likely cause is that a 2-layer Transformer trained from scratch on 87k pairs for 1–2 epochs is under-trained. Attention models are known to need more data than recurrent ones.
+The RNN is almost as collapsed yet still retrieves well, so cone collapse alone does not explain the gap.
+A more likely cause is under-training: a 2-layer Transformer trained from scratch on 87k pairs for 1–2 epochs.
+Attention models are known to need more data than recurrent ones.
 
 ### 10.2 Latency (LSTM seed 42, single query, exact Flat, 100k corpus, 200 test queries)
 
@@ -408,13 +705,13 @@ gap. A more likely cause is that a 2-layer Transformer trained from scratch on 8
 | CUDA (GTX 1660 Ti) | 2.02 / 3.62 ms | 6.00 / 8.66 ms | 8.26 / 11.57 ms |
 | CPU | 1.35 / 2.11 ms | 6.60 / 9.18 ms | 7.99 / 11.06 ms |
 
-- For a single short question, the CPU encodes faster than the GPU, because GPU launch overhead dominates.
-- End to end is far below the 50 ms target. For scaling to 500k and HNSW see [`QUESTIONS.md` §5](QUESTIONS.md#q5).
+- For a single short question, the CPU encodes faster than the GPU: launching GPU work and copying data back costs more than the tiny computation.
+- End to end is far below the 50 ms target. For scaling to 500k and HNSW, see §10.2b and [`QUESTIONS.md` §5](QUESTIONS.md#q5).
 
 ### 10.2b Official target: end-to-end latency at 500k (CPU, 1 FAISS thread, 1,000 test queries)
 
-Measured with `python -m src.cli query --benchmark 1000 --corpus-size 500000`. Each query is timed
-from raw text to top-10 IDs: encoding with the LSTM (seed 42) on CPU, then search with Member 2's index.
+Measured with `python -m src.cli query --benchmark 1000 --corpus-size 500000`. Each query is timed from raw
+text to top-10 IDs: encoding with the LSTM (seed 42) on CPU, then search with Member 2's index.
 
 | Index | Recall@10 | Encode p50 / p95 | Search p50 / p95 | **End-to-end p50 / p95** |
 |---|---:|---|---|---|
@@ -432,22 +729,26 @@ The full answers, with method, tables and interpretation, are in [`QUESTIONS.md`
 
 | Question | Short answer |
 |---|---|
-| Q1 Word shuffle | BoW drops 0; RNN 2.5 pp; Transformer 4.7 pp; GRU 7.5 pp; LSTM 9.6 pp. The best models rely most on order. |
-| Q2 Metrics | On unit vectors cosine, dot and Euclidean give the same top-10 lists. On raw vectors only cosine is unchanged; dot and Euclidean diverge depending on norm spread. |
+| Q1 Word shuffle | BoW drops 0; RNN 2.5 pp; Transformer 4.7 pp; GRU 7.5 pp; LSTM 9.6 pp. The best models rely most on word order. |
+| Q2 Metrics | On unit vectors, cosine, dot and Euclidean give the same top-10 lists. On raw vectors only cosine is unchanged; dot and Euclidean diverge depending on how much vector lengths vary. |
 | Q3 Length | The Transformer is separated at every length. The recurrent models separate only past 16 tokens, where GRU leads. |
 | Q4 Pooling | Mean pooling beats last state everywhere; the gap grows from 15 pp (short) to 33 pp (17+ tokens). |
 | Q5 Scaling | Over 3 seeds, per 10× data: Flat search latency grows about 10× (31.7 ± 2.5 ms p50 at 500k). HNSW search latency grows about 1.7× (0.46 ms at 500k), but its build time grows about 35× (163 s) and it uses 26 % more memory. |
 | Q6 Incompatible spaces | GRU queries on a Transformer index give Recall@10 = 0.000. Same dimension, no error, meaningless results. |
 | Q7 Approximate index | Yes. LSTM wins under HNSW at every efSearch, and its lead grows to 11 pp at efSearch 8. Under IVF it ties with GRU. LSH flips the ranking only because it degenerates into brute force on clustered encoders (up to 99,998 of 100,000 candidates). |
 
-Plots:
-- `results/member1/e1_word_shuffle/`, `e3_length_buckets/`, `e4_pooling/`;
-- search-question CSVs in `results/member1/questions/`.
+Plots and CSVs: see [`results/README.md`](../results/README.md).
+- `results/member1/e1_word_shuffle/`, `e3_length_buckets/`, `e4_pooling/`.
+- Search-question CSVs in `results/member1/questions/`.
+- Member 2's runners in `results/search/`.
+
+---
 
 ## 11. Testing and verification
 
-`pytest -q` runs **90 tests**: 45 for Member 1 and 45 for Member 2 (including 16 regression tests for the post-review fixes). All pass on CPU in about 30 s, using a
-synthetic QQP fixture, so no real data is needed.
+`pytest -q` runs **90 tests**:
+- 45 for Member 1 and 45 for Member 2, including 16 regression tests for the post-review fixes.
+- All pass on CPU in about 30 s, using a synthetic QQP fixture, so no real data is needed.
 
 **What the tests cover:**
 - cleaning (duplicates, conflicts, ID reuse, Unicode);
@@ -474,9 +775,11 @@ synthetic QQP fixture, so no real data is needed.
 - end-to-end query (typed text → encoder → Member 2 index) and refusal of corpus vectors from another checkpoint;
 - a full end-to-end smoke pipeline.
 
-**Smoke pipeline** (`python -m src.cli smoke`): runs the whole system (prepare, train 6 variants ×
-2 seeds, export, validate, Member 2 Flat cross-check, E1/E3/E4) on synthetic data in a few
-minutes. All outputs are labelled `source: synthetic`.
+**Smoke pipeline** (`python -m src.cli smoke`): runs the whole system on synthetic data in a few minutes.
+- Steps: prepare, train 6 variants × 2 seeds, export, validate, Member 2 Flat cross-check, E1/E3/E4.
+- All outputs are labelled `source: synthetic`.
+
+---
 
 ## 12. Reproducing everything
 
@@ -491,12 +794,14 @@ $py = ".venv\Scripts\python.exe"
 & $py -m src.cli prepare-data  --config configs/base.yaml
 & $py -m src.cli prepare-vocab --config configs/base.yaml
 & $py -m src.cli run-all --device cuda --seeds 42 43 44 --export-size 100000   # train + export + E1/E3/E4, about 40 min
-& $py -m src.cli export --config configs/lstm.yaml --seed 42 --corpus-size 500000 --device cuda --replace
+foreach ($s in 42, 43, 44) { & $py -m src.cli export --config configs/lstm.yaml --seed $s --corpus-size 500000 --device cuda --replace }
 & $py -m experiments.search_questions --questions q2 q6 q7 --seeds 42 43 44
-& $py -m experiments.search_questions --questions q5 --seeds 42
+& $py -m experiments.search_questions --questions q5 --seeds 42 43 44
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000   # official end-to-end latency
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --text "How do I learn Python?"          # live demo
 ```
+
+Member 2's runners (E2/E5/E6/E7) are listed in [`search/README.md`](../search/README.md).
 
 **Environment.**
 - Python 3.11, torch 2.14.1+cu126, faiss-cpu 1.16.1, numpy 2.4.6.
@@ -505,21 +810,24 @@ $py = ".venv\Scripts\python.exe"
 
 **Determinism.**
 - Splits, queries and subsets are byte-identical across runs; their SHA-256 fingerprints are in the manifest.
-- Training is seeded. GPU kernels may introduce small nondeterminism, which is why results are reported over 3 seeds.
+- Training is seeded. GPU kernels may introduce small nondeterminism, which is one reason results are reported over 3 seeds.
+
+---
 
 ## 13. Limitations, deviations and open items
 
-1. **ID-reuse policy (`text_identity`).** This is a necessary deviation from the spec's fail-on-conflict default and needs sign-off.
-2. **Pair-aware corpus fill.** Uses the spec's suggested option. It means the 100k corpus is train-heavy; held-out non-query questions appear only from about 430k onward.
+1. **ID-reuse policy (`text_identity`).** A necessary deviation from the spec's fail-on-conflict default (§3.2). It needs sign-off.
+2. **Pair-aware corpus fill.** Uses the spec's suggested option. It means the 100k corpus is train-heavy; held-out non-query questions appear only from about 430k onward (§3.3, step 5).
 3. **Relevance = direct positive edges only.** QQP labels are incomplete, so some retrieved paraphrases are unlabelled true duplicates and count as misses. Absolute recall is therefore a lower bound.
 4. **Short training.** Every model early-stopped within 4 epochs.
    - The contrastive loss on raw Euclidean distance does not match cosine retrieval.
    - A cosine-based loss or in-batch negatives would probably help, especially the Transformer.
    - The hyperparameters were frozen by the spec, so any such change must be a separate, labelled variant.
 5. **500k exports cover the LSTM only** (3 seeds). The other variants were not exported at 500k, because Q5 concerns index scaling, not encoders.
-6. **Member 2 review findings: resolved.**
-   - All items are fixed and covered by `search/tests/test_fixes.py`; see `search/README.md`.
-7. **The 33+ token bucket is empty** in the test queries (longest is 31 tokens), so long-question claims rest on 103 queries of 17–31 tokens.
+6. **Member 2 review findings: resolved.** All items are fixed and covered by `search/tests/test_fixes.py`; see `search/README.md`.
+7. **The 33+ token bucket is empty** in the test queries (the longest is 31 tokens), so long-question claims rest on 103 queries of 17–31 tokens.
+
+---
 
 ## 14. File map
 
@@ -533,12 +841,13 @@ src/
   training/     loss.py, siamese.py, trainer.py
   evaluation/   encoder_eval.py (exact cosine, semantic recall, latency)
   export.py     embedding export + validation
+  end_to_end.py encoder + Member 2 index: live query and end-to-end latency (`src.cli query`)
   smoke.py      synthetic end-to-end pipeline
-  cli.py        prepare-data, prepare-vocab, train, evaluate, export, validate-export, experiment, smoke, info, run-all
+  cli.py        prepare-data, prepare-vocab, train, evaluate, export, validate-export, experiment, query, smoke, info, run-all
 experiments/    common.py, word_shuffle.py (E1), length_buckets.py (E3), pooling_comparison.py (E4),
                 search_questions.py (Q2/Q5/Q6/Q7 on the test split)
-  end_to_end.py encoder + Member 2 index, live query and end-to-end latency (`src.cli query`)
 search/         Member 2: flat.py, hnsw.py, ivf.py, lsh.py, metrics.py, loader.py, benchmark.py, experiments.py, README.md
 tests/          Member 1 tests (+ search/tests for Member 2)
-docs/           PROJECT_REPORT.md (this file), QUESTIONS.md, member1.md
+results/        small CSV/JSON/PNG summaries (README.md explains each folder)
+docs/           PROJECT_REPORT.md (this file), IMPLEMENTATION_GUIDE.md, QUESTIONS.md, member1.md
 ```
