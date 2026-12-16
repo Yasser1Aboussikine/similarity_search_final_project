@@ -28,6 +28,73 @@ Every part can be swapped with a one-line config change, and each part's effect 
 
 ---
 
+## Architecture
+
+The system has two halves that only communicate through files on disk:
+- **the encoder side** (Member 1, `src/`) turns text into vectors;
+- **the search side** (Member 2, `search/`) finds the nearest vectors.
+
+Work happens in two phases: an **offline** phase that runs once (prepare data, train, encode the whole
+corpus, build the index), and an **online** phase that runs per typed question.
+
+```
+                              OFFLINE (once per variant and seed)
+ ┌───────────────────────┐   ┌───────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────┐
+ │ 1. Data               │   │ 2. Text → token IDs    │   │ 3. Siamese training       │   │ 4. Export            │
+ │ questions.csv (QQP)   │──►│ tokenizer + train-only │──►│ two copies of ONE encoder │──►│ encode the corpus    │
+ │ clean, group dupes,   │   │ vocabulary + frozen    │   │ (shared weights) on       │   │ (10k / 100k / 500k)  │
+ │ split 80/10/10,       │   │ GloVe 300d table       │   │ 87,339 labelled pairs,    │   │ → corpus_embeddings  │
+ │ pick queries, corpus  │   │                        │   │ contrastive loss          │   │   .npy + ids + meta  │
+ └───────────────────────┘   └───────────────────────┘   └──────────────────────────┘   └──────────┬───────────┘
+   src/data/                    src/data/tokenizer.py,       src/training/                  src/export.py
+                                glove.py                     src/encoders/                         │
+                                                                                                    ▼
+                                                                                      ┌──────────────────────┐
+                                                                                      │ 5. Build the index   │
+                                                                                      │ normalise vectors;   │
+                                                                                      │ Flat / HNSW / IVF /  │
+                                                                                      │ LSH (search/)        │
+                                                                                      └──────────┬───────────┘
+                              ONLINE (per question)                                              │
+ "Is Volkswagen a good  ──► tokenize ──► trained encoder ──► 256-d vector ──► normalise ──► index.search(k=10)
+  reliable car?"            (same vocab)  + pooling          (~1.3 ms CPU)                  (0.3–30 ms)
+                                                                                                 │
+                                                       10 question IDs ──► look up texts ◄───────┘
+```
+
+### The parts
+
+| Stage | What it does | Code |
+|---|---|---|
+| **1. Data** | Cleans the Kaggle file (537,178 questions). Groups duplicates into connected components (union-find) and assigns whole groups to train / validation / test, so no chain of duplicates crosses splits (no leakage). Picks 1,000 validation + 1,000 test queries; their labelled duplicates (3,660) are the ground truth. Builds one ordered corpus list whose first 10k / 100k / 500k entries are the three corpus sizes (nested; answers always included). Runs 15 integrity checks. | `src/data/preprocess.py`, `split.py` |
+| **2. Text processing** | Lowercase + tokenize; vocabulary built from training questions only; each token maps to its frozen GloVe 300-d vector (not trained). | `src/data/tokenizer.py`, `glove.py`, `dataset.py` |
+| **3. Encoder** | Reads the word vectors of a question and outputs one sentence vector (256-d; BoW 300-d). **BoW**: average of word vectors (no training). **RNN / LSTM / GRU**: 1 recurrent layer, 256 hidden units, packed sequences so padding is ignored. **Transformer**: 2 layers, 4 heads. **Pooling** turns per-token states into one vector: mean, last state, or max. | `src/encoders/` (`bow.py`, `recurrent.py`, `transformer.py`, `pooling.py`) |
+| **4. Training** | Siamese setup: both questions of a pair go through the *same* encoder. Contrastive loss pulls duplicates together and pushes non-duplicates at least a margin (1.0) apart. AdamW, early stopping on validation Recall@10, at most 10 epochs. | `src/training/` |
+| **5. Export (the file contract)** | Encodes the corpus and queries with the trained model and writes `corpus_embeddings.npy`, `corpus_ids.npy`, query vectors and `metadata.json` (with a `checkpoint_id`) to `artifacts/embeddings/<variant>/seed_<s>/`. This folder is the only thing the search side reads. | `src/export.py` |
+| **6. Index** | Normalises vectors to unit length (so cosine = dot = Euclidean ranking) and builds one of: **Flat** (exact, compares with every vector), **HNSW** (navigable graph), **IVF** (k-means clusters, probe a few), **LSH** (random hyperplanes, our NumPy implementation). Query vectors and corpus vectors must come from the same `checkpoint_id`; a mismatch is refused. | `search/flat.py`, `hnsw.py`, `ivf.py`, `lsh.py`, `factory.py`, `loader.py` |
+| **7. Evaluation** | Recall@10 (share of each query's labelled duplicates found in its top 10), averaged over the 1,000 test queries and 3 seeds; single-query latency p50/p95 with 1 CPU thread. | `src/evaluation/`, `search/metrics.py`, `search/benchmark.py`, `search/evaluation.py` |
+| **8. Experiments** | One script per project question; each changes exactly one part. | `experiments/` (E1, E3, E4, Q2/Q5/Q6/Q7, significance), `search/experiments.py` (E2, E5, E6, E7, live-swap) |
+| **End to end** | Wires stages 2–6 together for a typed question (`query`), and runs two encoders side by side (`compare`). | `src/end_to_end.py`, `src/cli.py` |
+
+### How a swap works
+
+Everything is driven by YAML. `configs/base.yaml` holds the shared settings; each variant file is one line
+on top of it (e.g. `configs/gru.yaml` = `inherit: base.yaml` + `encoder: {type: gru}`), and any key can be
+overridden on the command line (`--override search.index=ivf`). Because of the export contract, the two
+kinds of swap cost very differently:
+- **encoder or pooling swap**: retrain (or load another checkpoint), re-encode the corpus, rebuild the index;
+- **distance, index or index-parameter swap**: only the search side changes; the saved vectors are reused, so it takes seconds.
+
+### Main design decisions
+
+- **Split by duplicate group, not by question**: prevents leakage through chains of duplicates (A≡B, B≡C).
+- **Nested corpora (10k ⊂ 100k ⊂ 500k)**: scaling adds only distractors, so recall changes reflect the encoder, not missing answers.
+- **Frozen GloVe, fixed loss, fixed budget for all encoders**: the encoder is the only thing that differs between variants (fair comparison).
+- **Unit-normalised vectors**: makes all three distances agree and makes the inner-product indexes valid.
+- **`checkpoint_id` in every export**: an index built with one encoder cannot silently be queried with another (Q6 shows that gives recall 0.000).
+
+---
+
 ## 1. Setup
 
 **Environment:**
