@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from experiments.common import bucket_of, shuffle_permutation, shuffled_sequences
@@ -134,3 +135,40 @@ def test_end_to_end_query_and_checkpoint_guard(trained_env, variant_cfg, capsys)
     with pytest.raises(IncompatibleIndexError, match="Re-export"):
         main_query(cfg, root, "cpu", ["what is w1 ?"], n_benchmark=0, corpus_size=600)
     export_variant(cfg, root, device="cpu", corpus_size=600, replace=True)
+
+
+def test_compare_side_by_side(trained_env, variant_cfg, capsys):
+    import json as _json
+
+    from src.end_to_end import compare_encoders
+    from src.export import export_variant
+
+    root = trained_env["root"]
+    cfgs = [variant_cfg(v, extra=["search.index=flat"]) for v in ("lstm", "bow")]
+    for c in cfgs:
+        export_variant(c, root, device="cpu", corpus_size=600, replace=True)
+    qid = int(next(iter(_json.loads((root / "artifacts" / "ground_truth.json").read_text()))))
+    out = compare_encoders(cfgs, root, texts=["what is w1 ?"], qids=[qid], k=5, corpus_size=600)
+    printed = capsys.readouterr().out
+    assert len(out) == 2 and all(len(r["results"]) == 2 for r in out)
+    assert "lstm (seed 42, flat)" in printed and "bow (seed 42, flat)" in printed
+    assert "hits in top 5:" in printed and "labelled duplicates in the corpus" in printed
+
+
+def test_significance_on_saved_per_query(tmp_path):
+    import json as _json
+
+    from experiments.significance import main
+
+    rng = np.random.default_rng(0)
+    for v, base in (("lstm", 0.8), ("bow", 0.6)):
+        for s in (42, 43, 44):
+            d = tmp_path / "results/member1/per_query" / v / f"seed_{s}"
+            d.mkdir(parents=True)
+            with (d / "original_test_100000.jsonl").open("w") as fh:
+                for q in range(300):
+                    fh.write(_json.dumps({"query_id": q, "recall_at_10": float(rng.random() < base)}) + "\n")
+    main(["--root", str(tmp_path), "--n-boot", "500"])
+    pairs = pd.read_csv(tmp_path / "results/member1/significance/paired_differences.csv")
+    row = pairs.iloc[0]
+    assert (row["better"], row["worse"]) == ("lstm", "bow") and bool(row["significant_at_5pct"])

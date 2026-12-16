@@ -151,3 +151,61 @@ def main_query(cfg: dict[str, Any], root: str | Path, device: str, texts: list[s
               f"end-to-end {res['end_to_end_p50_ms']:.2f}/{res['end_to_end_p95_ms']:.2f} ms | "
               f"<50 ms at p95: {res['under_50ms_p95']}")
     return summary
+
+
+def _fit(text: str, width: int) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def compare_encoders(
+    cfgs: list[dict[str, Any]],
+    root: str | Path,
+    device: str = "cpu",
+    texts: list[str] | None = None,
+    qids: list[int] | None = None,
+    k: int = 5,
+    corpus_size: int | None = None,
+    width: int = 52,
+) -> list[dict[str, Any]]:
+    """Side-by-side demo: the same question, top-k from several encoders (same corpus, same index type).
+
+    With `qids` (test/validation query IDs) the labelled duplicates are marked with "*".
+    """
+    paths = Paths(cfgs[0], root)
+    corpus = pd.read_csv(paths.artifacts / "corpus.csv", keep_default_na=False)
+    corpus_text = dict(zip(corpus["qid"].astype(int), corpus["text"].astype(str)))
+    items: list[tuple[str, set[int]]] = [(t, set()) for t in (texts or [])]
+    if qids:
+        import json
+
+        queries = pd.read_csv(paths.artifacts / "queries.csv", keep_default_na=False).set_index("qid")["text"]
+        gt = json.loads((paths.artifacts / "ground_truth.json").read_text(encoding="utf-8"))
+        for q in qids:
+            if int(q) not in queries.index:
+                raise KeyError(f"qid {q} is not a validation/test query (see artifacts/queries.csv).")
+            items.append((str(queries[int(q)]), set(map(int, gt.get(str(int(q)), [])))))
+    if not items:
+        raise ValueError("Give at least one --text or --qid.")
+
+    systems = [build_system(c, root, device=device, corpus_size=corpus_size, split="test") for c in cfgs]
+    names = [f"{s['variant']} (seed {int(c['seed'])}, {c['search']['index']})" for s, c in zip(systems, cfgs)]
+    out = []
+    for text, relevant in items:
+        results = [timed_query(s, text, k) for s in systems]
+        print("=" * (len(systems) * (width + 12)))
+        print(f"Q: {text}")
+        if relevant:
+            print(f"   labelled duplicates in the corpus: {len(relevant)}   (* = labelled duplicate)")
+        print("".join(f"   {n:<{width + 12}}" for n in names))
+        for rank in range(k):
+            cells = []
+            for r in results:
+                cid, sc = int(r["ids"][rank]), float(r["scores"][rank])
+                mark = "*" if cid in relevant else " "
+                cells.append(f"{rank + 1:>2}. {mark} {sc:.3f} {_fit(corpus_text.get(cid, '?'), width)}")
+            print("".join(f"   {c:<{width + 12}}" for c in cells))
+        if relevant:
+            print("".join(f"   {'hits in top ' + str(k) + ': ' + str(sum(int(x) in relevant for x in r['ids'][:k])) + '/' + str(len(relevant)):<{width + 12}}" for r in results))
+        out.append({"text": text, "results": {n: [int(x) for x in r["ids"]] for n, r in zip(names, results)}})
+    return out

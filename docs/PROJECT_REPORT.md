@@ -11,7 +11,8 @@ Companion documents:
 | [`IMPLEMENTATION_GUIDE.md`](IMPLEMENTATION_GUIDE.md) | A guided tour of the code, file by file and function by function |
 | [`QUESTIONS.md`](QUESTIONS.md) | Measured answers to the seven project questions |
 | [`member1.md`](member1.md) | Member 1 command reference |
-| `../README.md` | Member 1 specification |
+| [`SPEC_MEMBER1.md`](SPEC_MEMBER1.md) | Member 1 implementation specification (team-internal) |
+| [`../README.md`](../README.md) | **Reproduction guide**: setup and the command behind every number |
 | [`../search/README.md`](../search/README.md) | Member 2 code, commands, and the post-review fixes |
 | [`../results/README.md`](../results/README.md) | What each results folder contains and which command produced it |
 
@@ -295,7 +296,9 @@ target 67973  "How long does it take to learn how to develop an Android app?"
 the recall for this query is 2/3.
 
 **Why 1,000 queries per split, and not the whole validation/test data?**
-- **The spec requires it:** `README.md` §4.3 says "exactly 1,000 validation and 1,000 test queries".
+- **Where the number comes from.** The official project description does not fix a number; it requires
+  *the same test queries for every variant*. The 1,000 / 1,000 comes from the team specification (`docs/SPEC_MEMBER1.md` §4.3).
+  The official description does require the 10k → 500k scaling run, which is what makes the next two points binding.
 - **Most held-out questions cannot be queries.** Of 53,717 test questions, only 15,181 have a labelled duplicate. Because of rule 3, at most **6,687** of those can be queries; the rest must be answers. The same holds for validation (at most 6,671).
 - **All answers must fit in the 10k corpus.**
   - 2,000 queries need 3,660 targets, leaving 6,340 distractors in the 10k.
@@ -721,8 +724,23 @@ The full list is in [`search/README.md`](../search/README.md#changes-after-the-c
 | transformer | 0.6066 ± 0.0159 | 0.6326 ± 0.0103 | 1,131,264 |
 | lstm_last | 0.5890 ± 0.0114 | 0.6040 ± 0.0117 | 571,392 |
 
+**Is the ranking real or noise?** (`python -m experiments.significance`, paired bootstrap over the 1,000
+test queries, each query's recall averaged over the 3 seeds; `results/member1/significance/`)
+
+| Comparison | Difference | 95 % CI | Significant? |
+|---|---:|---|---|
+| LSTM − GRU | +1.2 pts | [−0.3, +2.6] | no (p = 0.11) |
+| LSTM − RNN | +2.4 pts | [+0.6, +4.3] | **yes** (p = 0.009) |
+| LSTM − BoW | +4.1 pts | [+1.9, +6.4] | **yes** (p < 0.001) |
+| GRU − BoW | +3.0 pts | [+0.7, +5.3] | **yes** (p = 0.014) |
+| GRU − RNN, RNN − BoW | +1.3, +1.7 pts | both include 0 | no |
+| any recurrent/BoW − Transformer or LSTM-last | +13 to +20 pts | far from 0 | **yes** |
+
+- Each variant's Recall@10 has a 95 % CI of about ±0.02 from query sampling alone.
+- For any two of the top four encoders, 62–70 % of queries get exactly the same recall; the ranking is decided by the remaining third.
+
 **Reading the table:**
-- The gated recurrent models (LSTM, GRU) are best.
+- The gated recurrent models are best: **LSTM and GRU are statistically tied**; both beat BoW, and the LSTM also beats the RNN.
 - The parameter-free GloVe average is a **strong baseline**: the trained RNN beats it by only 1.7 points.
 - The Transformer, despite having the most parameters, is 17 points behind the LSTM.
 - Last-state pooling costs the LSTM 20 points (question 4 explains why).

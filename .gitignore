@@ -44,3 +44,4 @@ data/
 checkpoints/
 *.jsonl
 !results/README.md
+project_description.pdf

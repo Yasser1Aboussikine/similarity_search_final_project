@@ -15,7 +15,7 @@ from typing import Any
 
 log = logging.getLogger("src.cli")
 
-DEFAULT_VARIANTS = ("bow", "rnn", "lstm", "gru", "transformer", "lstm_last")
+DEFAULT_VARIANTS = ("bow", "rnn", "lstm", "gru", "transformer", "lstm_last", "lstm_max")
 EXPERIMENTS = ("word-shuffle", "length-buckets", "pooling-comparison")
 
 
@@ -199,6 +199,18 @@ def cmd_query(args) -> int:
     return 0
 
 
+def cmd_compare(args) -> int:
+    from src.config import load_config
+    from src.end_to_end import compare_encoders
+    from src.training.trainer import resolve_device
+
+    overrides = [f"search.index={args.index}", *(args.override or [])]
+    cfgs = [load_config(c, overrides=overrides, seed=args.seed) for c in args.configs]
+    compare_encoders(cfgs, args.root, device=str(resolve_device(args.device)), texts=args.text, qids=args.qid,
+                     k=args.k, corpus_size=args.corpus_size)
+    return 0
+
+
 def cmd_info(args) -> int:
     from src.config import Paths, variant_name
     from src.data.glove import load_table
@@ -328,6 +340,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--benchmark", type=int, default=0, help="Time N test queries end to end (encode + search).")
     sp.add_argument("--corpus-size", type=int, default=None, help="10000 | 100000 | 500000 (needs that export).")
     sp.set_defaults(func=cmd_query)
+    sp = sub.add_parser("compare", help="Live demo: one question, top-k from two (or more) encoders side by side.")
+    sp.add_argument("--configs", nargs="+", required=True, help="Variant configs, e.g. configs/lstm.yaml configs/bow.yaml")
+    sp.add_argument("--seed", type=int, default=42)
+    sp.add_argument("--override", action="append", default=[], help="Extra key=value applied to every config.")
+    sp.add_argument("--index", default="flat", help="Same index for all encoders (default flat = exact, isolates the encoder).")
+    sp.add_argument("--device", default="cpu")
+    sp.add_argument("--text", action="append", default=[], help="Question to search (repeatable).")
+    sp.add_argument("--qid", type=int, action="append", default=[], help="A validation/test query ID; marks its labelled duplicates with *.")
+    sp.add_argument("-k", type=int, default=5)
+    sp.add_argument("--corpus-size", type=int, default=None)
+    sp.set_defaults(func=cmd_compare)
     sp = sub.add_parser("info", help="Parameter counts for a variant config.")
     common(sp); sp.set_defaults(func=cmd_info)
     sp = sub.add_parser("run-all", help="Sequentially train/export all variants and seeds, then experiments.")

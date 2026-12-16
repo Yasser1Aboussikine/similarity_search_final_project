@@ -13,7 +13,7 @@ data:
   test_queries: 1000
   subset_sizes: [10000, 100000, 500000]
   supervised_ratios: [0.8, 0.1, 0.1]
-  id_conflict_policy: text_identity  # error | text_identity (Kaggle file reuses qids; see README)
+  id_conflict_policy: text_identity  # error | text_identity (Kaggle file reuses qids; see docs/PROJECT_REPORT.md §3.2)
   max_group_fraction: 0.05       # fail if one positive component exceeds 5% of questions
   min_train_pairs: 10000
 encoder:
