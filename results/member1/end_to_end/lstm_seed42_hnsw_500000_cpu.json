@@ -9,20 +9,20 @@
     "ef_construction": 200,
     "ef_search": 64
   },
-  "build_seconds": 156.6179502,
+  "build_seconds": 144.8094553,
   "benchmark": {
     "n_queries": 1000,
-    "recall_at_10": 0.701912845306867,
+    "recall_at_10": 0.7051024464665769,
     "faiss_threads": 1,
-    "encode_p50_ms": 1.2943500000000001,
-    "encode_p95_ms": 1.933789999999999,
-    "encode_mean_ms": 1.3448213,
-    "search_p50_ms": 0.5472,
-    "search_p95_ms": 0.8443350000000001,
-    "search_mean_ms": 0.5693071000000001,
-    "end_to_end_p50_ms": 1.8485,
-    "end_to_end_p95_ms": 2.725005,
-    "end_to_end_mean_ms": 1.9141284,
+    "encode_p50_ms": 0.952,
+    "encode_p95_ms": 1.3488499999999999,
+    "encode_mean_ms": 1.0186293,
+    "search_p50_ms": 0.42275,
+    "search_p95_ms": 0.63025,
+    "search_mean_ms": 0.4376279,
+    "end_to_end_p50_ms": 1.3782999999999999,
+    "end_to_end_p95_ms": 1.9342499999999998,
+    "end_to_end_mean_ms": 1.4562572,
     "under_50ms_p95": true
   }
 }
