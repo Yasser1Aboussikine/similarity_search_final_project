@@ -39,7 +39,7 @@ $py = ".venv\Scripts\python.exe"
 & $py -m src.cli export   --config configs/lstm.yaml --seed 42 --corpus-size 100000 --device cuda
 & $py -m src.cli validate-export --path artifacts/embeddings/lstm/seed_42
 
-# Everything, sequentially: 6 variants x seeds 42/43/44, 100k exports, then E1/E3/E4.
+# Everything, sequentially: 7 variants (incl. lstm_last, lstm_max) x seeds 42/43/44, 100k exports, then E1/E3/E4.
 & $py -m src.cli run-all --device cuda --seeds 42 43 44 --export-size 100000
 
 & $py -m src.cli experiment --name word-shuffle       --seeds 42 43 44 --device cuda
@@ -50,6 +50,10 @@ $py = ".venv\Scripts\python.exe"
 # End-to-end search with Member 2's index (typed text, or N timed test queries)
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --text "How do I learn Python?"
 & $py -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000
+
+# Side-by-side demo (top 5 of two encoders) and significance tests
+& $py -m src.cli compare --configs configs/lstm.yaml configs/bow.yaml --qid 758
+& $py -m experiments.significance
 ```
 
 `run-all` checks the data, GPU and disk first. It keeps finished checkpoints (use `--replace`
@@ -104,9 +108,11 @@ Done:
 - 100k exports for all 18 runs; all pass `validate-export`.
 - E1, E3 and E4 on the test split.
 
-Not done yet:
-- **500k exports.** They exist for LSTM seeds 42, 43 and 44 (Q5 scaling and end-to-end latency). The other variants would need about 4.5 GB more disk. The command is `export --corpus-size 500000`.
-- Full write-up: `docs/PROJECT_REPORT.md`. Measured answers to the project questions: `docs/QUESTIONS.md`.
+Also done:
+- 500k exports for LSTM seeds 42, 43 and 44 (Q5 scaling and end-to-end latency).
+- 4-page report: `docs/REPORT.md` / `docs/REPORT.pdf`. Full write-up: `docs/PROJECT_REPORT.md`. Measured answers to the project questions: `docs/QUESTIONS.md`.
+
+Open:
 - Instructor confirmation of the budget interpretation and of the ID-reuse policy.
 
 ### Data

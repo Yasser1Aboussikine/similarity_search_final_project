@@ -76,13 +76,13 @@ python -m search.benchmark --artifacts-dir artifacts/mock/10k --override search.
 python -m search.benchmark --config configs/lstm.yaml --override search.index=hnsw --out results/lstm_hnsw.csv
 
 # E2: cosine vs dot vs Euclidean, raw and unit-normalized (exact Flat)
-python -m search.experiments e2 --config configs/lstm.yaml --out-dir results/e2
+python -m search.experiments e2 --config configs/lstm.yaml --seeds 42 43 44 --out-dir results/search/e2/lstm
 # E5: corpus scaling 10k / 100k / 500k, Flat vs HNSW (needs 500k exports)
-python -m search.experiments e5 --config configs/lstm.yaml --seeds 42 --out-dir results/e5
+python -m search.experiments e5 --config configs/lstm.yaml --seeds 42 43 44 --out-dir results/search/e5
 # E6: Transformer index queried with GRU vectors (on Flat and on the configured index)
-python -m search.experiments e6 --config configs/base.yaml --corpus-encoder transformer --query-encoder gru --out-dir results/e6
+python -m search.experiments e6 --config configs/base.yaml --corpus-encoder transformer --query-encoder gru --seeds 42 43 44 --out-dir results/search/e6
 # E7: LSH / IVF / HNSW sweeps per encoder; --structural also sweeps IVF nlist and HNSW M
-python -m search.experiments e7 --config configs/base.yaml --out-dir results/e7 [--structural]
+python -m search.experiments e7 --config configs/base.yaml --seeds 42 43 44 --out-dir results/search/e7 [--structural]
 ```
 
 All runners take `--split` (default `test`) and `--seeds`.
@@ -106,6 +106,9 @@ python -m search.experiments live-swap --config configs/lstm.yaml --override sea
 # Type a new question: Member 1 encoder + this index, timed end to end (encode + search)
 python -m src.cli query --config configs/lstm.yaml --seed 42 --text "How do I learn Python?"
 python -m src.cli query --config configs/lstm.yaml --seed 42 --corpus-size 500000 --benchmark 1000
+
+# Side by side: one question, top 5 from two encoders (exact search; --qid marks labelled duplicates with *)
+python -m src.cli compare --configs configs/lstm.yaml configs/bow.yaml --qid 758
 ```
 
 The `query` command refuses to run when the exported corpus vectors come from a different checkpoint
