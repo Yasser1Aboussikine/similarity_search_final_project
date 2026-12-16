@@ -8,6 +8,7 @@ Companion documents:
 
 | Document | Contents |
 |---|---|
+| [`IMPLEMENTATION_GUIDE.md`](IMPLEMENTATION_GUIDE.md) | **Start here to understand the code:** a guided tour, file by file |
 | [`QUESTIONS.md`](QUESTIONS.md) | Measured answers to the seven project questions |
 | [`member1.md`](member1.md) | Member 1 command reference |
 | `../README.md` | Member 1 specification |

@@ -1,0 +1,13 @@
+seed,corpus_encoder,query_encoder,condition,corpus_size,query_split,index,provenance_guard_rejected_without_flag,semantic_recall_at_10,excluded_queries,mean_top1_score,distinct_result_share,top_item_list_share
+42,transformer,transformer,transformer -> transformer (matched),100000,test,flat,True,0.6354726558465689,0,0.9996899366378784,0.891,0.005
+42,transformer,gru,transformer -> gru (incompatible),100000,test,flat,True,0.0,0,0.06125513091683388,0.0786,0.719
+42,transformer,transformer,transformer -> transformer (matched),100000,test,hnsw,True,0.6303188096927228,0,0.9996874928474426,0.8909,0.005
+42,transformer,gru,transformer -> gru (incompatible),100000,test,hnsw,True,0.0,0,0.06055283173918724,0.1042,0.589
+43,transformer,transformer,transformer -> transformer (matched),100000,test,flat,True,0.6410980193719324,0,0.9998119473457336,0.8873,0.004
+43,transformer,gru,transformer -> gru (incompatible),100000,test,flat,True,0.0,0,0.1839066445827484,0.0577,0.615
+43,transformer,transformer,transformer -> transformer (matched),100000,test,hnsw,True,0.6375980193719324,0,0.9998117685317993,0.8875,0.005
+43,transformer,gru,transformer -> gru (incompatible),100000,test,hnsw,True,0.0,0,0.18057909607887268,0.0758,0.356
+44,transformer,transformer,transformer -> transformer (matched),100000,test,flat,True,0.6209535222024353,0,0.9998592734336853,0.901,0.005
+44,transformer,gru,transformer -> gru (incompatible),100000,test,flat,True,0.0,0,0.03842230513691902,0.1201,0.345
+44,transformer,transformer,transformer -> transformer (matched),100000,test,hnsw,True,0.6127035222024353,0,0.9998582601547241,0.9006,0.005
+44,transformer,gru,transformer -> gru (incompatible),100000,test,hnsw,True,0.0,0,0.03705525025725365,0.1648,0.169

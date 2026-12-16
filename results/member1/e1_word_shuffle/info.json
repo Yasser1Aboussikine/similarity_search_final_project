@@ -1,0 +1,16 @@
+{
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "variants": [
+    "bow",
+    "rnn",
+    "lstm",
+    "gru",
+    "transformer"
+  ],
+  "split": "test",
+  "corpus_size": 100000
+}

@@ -1,0 +1,28 @@
+{
+  "variant": "lstm",
+  "seed": 42,
+  "device": "cpu",
+  "corpus_size": 500000,
+  "index": "hnsw",
+  "index_params": {
+    "M": 32,
+    "ef_construction": 200,
+    "ef_search": 64
+  },
+  "build_seconds": 156.6179502,
+  "benchmark": {
+    "n_queries": 1000,
+    "recall_at_10": 0.701912845306867,
+    "faiss_threads": 1,
+    "encode_p50_ms": 1.2943500000000001,
+    "encode_p95_ms": 1.933789999999999,
+    "encode_mean_ms": 1.3448213,
+    "search_p50_ms": 0.5472,
+    "search_p95_ms": 0.8443350000000001,
+    "search_mean_ms": 0.5693071000000001,
+    "end_to_end_p50_ms": 1.8485,
+    "end_to_end_p95_ms": 2.725005,
+    "end_to_end_mean_ms": 1.9141284,
+    "under_50ms_p95": true
+  }
+}

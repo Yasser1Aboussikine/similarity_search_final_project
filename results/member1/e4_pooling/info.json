@@ -1,0 +1,18 @@
+{
+  "variants": [
+    "lstm",
+    "lstm_last"
+  ],
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "split": "test",
+  "corpus_size": 100000,
+  "bucket_counts": {
+    "9-16": 583,
+    "1-8": 314,
+    "17-32": 103
+  }
+}

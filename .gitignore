@@ -1,6 +1,16 @@
 # Large synthetic/embedding artifacts and serialized FAISS indexes
 artifacts/
-results/
+# results/: keep only small summaries (CSV/JSON/PNG); per-query dumps, arrays and logs stay local
+results/**
+!results/**/
+!results/**/*.csv
+!results/**/*.json
+!results/**/*.png
+results/**/per_query/
+results/member1/shuffled/
+results/**/*.partial.csv
+results/**/*.run1.csv
+results/**/*.resume.csv
 *.npy
 *.npz
 *.faiss
@@ -33,3 +43,4 @@ Thumbs.db
 data/
 checkpoints/
 *.jsonl
+!results/README.md
